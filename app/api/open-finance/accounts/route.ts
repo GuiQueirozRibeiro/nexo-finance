@@ -71,33 +71,44 @@ export async function GET(request: Request): Promise<NextResponse> {
       );
     }
 
-    const [itemRes, accountsRes] = await Promise.all([
-      fetch(`https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`, {
-        headers: { 'X-API-KEY': apiKey, Accept: 'application/json' },
-      }),
-      fetch(
-        `https://api.pluggy.ai/accounts?itemId=${encodeURIComponent(itemId)}`,
-        { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
-      ),
-    ]);
+    // Primeiro confere de quem é o item. O Connect Token é emitido com o UID do
+    // usuário como `clientUserId`, e a Pluggy grava esse valor no item. Só o
+    // dono recebe as contas; para qualquer outro, a resposta é a mesma de um
+    // item inexistente.
+    const itemRes = await fetch(
+      `https://api.pluggy.ai/items/${encodeURIComponent(itemId)}`,
+      { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
+    );
+    const itemJson: unknown = itemRes.ok ? await itemRes.json() : null;
+    if (
+      !isPlainRecord(itemJson) ||
+      !hasStringField(itemJson, 'clientUserId') ||
+      itemJson.clientUserId !== auth.user.uid
+    ) {
+      return NextResponse.json(
+        { error: 'Conexão não encontrada para esta conta.' },
+        { status: 404 },
+      );
+    }
+
+    const accountsRes = await fetch(
+      `https://api.pluggy.ai/accounts?itemId=${encodeURIComponent(itemId)}`,
+      { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } },
+    );
 
     let connectorName = 'Instituição Open Finance';
     let connectorImageUrl = '';
     let connectorPrimaryColor = '#ff5500';
-    let itemStatus = 'UNKNOWN';
-    if (itemRes.ok) {
-      const itemJson: unknown = await itemRes.json();
-      if (isPlainRecord(itemJson)) {
-        if (hasStringField(itemJson, 'status')) itemStatus = itemJson.status;
-        const connector = itemJson.connector;
-        if (isPlainRecord(connector)) {
-          if (hasStringField(connector, 'name')) connectorName = connector.name;
-          if (hasStringField(connector, 'imageUrl'))
-            connectorImageUrl = connector.imageUrl;
-          if (hasStringField(connector, 'primaryColor'))
-            connectorPrimaryColor = `#${connector.primaryColor.replace('#', '')}`;
-        }
-      }
+    const itemStatus = hasStringField(itemJson, 'status')
+      ? itemJson.status
+      : 'UNKNOWN';
+    const connector = itemJson.connector;
+    if (isPlainRecord(connector)) {
+      if (hasStringField(connector, 'name')) connectorName = connector.name;
+      if (hasStringField(connector, 'imageUrl'))
+        connectorImageUrl = connector.imageUrl;
+      if (hasStringField(connector, 'primaryColor'))
+        connectorPrimaryColor = `#${connector.primaryColor.replace('#', '')}`;
     }
 
     if (!accountsRes.ok) {

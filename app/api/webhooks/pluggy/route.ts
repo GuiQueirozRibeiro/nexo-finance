@@ -9,6 +9,10 @@ import { NextResponse } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import { globalWebhookEngine } from '@/domain';
 import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
+import {
+  authorizeWebhookSimulation,
+  simulationWebhookEngine,
+} from '@/server/webhooks/simulation-guard';
 
 export async function GET(): Promise<NextResponse> {
   const hasPluggyCredentials = Boolean(
@@ -39,7 +43,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const wantsSimulation =
       request.headers.get('x-nexo-webhook-simulation') === 'true';
 
-    // A simulação do painel só vale para usuário autenticado.
+    // A simulação do painel pula a conferência do segredo, então só vale para
+    // titular autenticado e com a simulação ligada no ambiente.
     let isInternalTest = false;
     if (wantsSimulation) {
       const auth = await authenticateRequest(request);
@@ -47,6 +52,13 @@ export async function POST(request: Request): Promise<NextResponse> {
         return NextResponse.json(
           { ok: false, error: auth.error },
           { status: auth.status },
+        );
+      }
+      const simulation = authorizeWebhookSimulation(auth.user);
+      if (!simulation.allowed) {
+        return NextResponse.json(
+          { ok: false, error: simulation.error },
+          { status: simulation.status },
         );
       }
       isInternalTest = true;
@@ -143,7 +155,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       balance: liveAccountsBalanceSum,
     };
 
-    const resultEither = globalWebhookEngine.settlePluggyEvent(
+    // Simulação e evento real usam motores separados.
+    const engine = isInternalTest ? simulationWebhookEngine : globalWebhookEngine;
+    const resultEither = engine.settlePluggyEvent(
       enrichedPayload,
       verifiedWithRemoteApi,
     );

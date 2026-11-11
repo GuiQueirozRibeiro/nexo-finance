@@ -123,6 +123,7 @@ export class PixGatewayDataSourceImpl implements IPixGatewayDataSource {
     if (this._isLiveGateway()) {
       const rawData = await this._postToGateway({
         action: 'CREATE_TRANSFER',
+        idempotencyKey: crypto.randomUUID(),
         amount: request.amount,
         pixKey: request.pixKey,
         pixKeyType: request.pixKeyType,

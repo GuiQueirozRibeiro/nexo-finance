@@ -26,6 +26,11 @@ import {
   parseUidList,
 } from '@/server/auth/firebase-token-verifier';
 import {
+  isValidIdempotencyKey,
+  runExclusive,
+  transferDedupeRegistry,
+} from '@/server/pix/transfer-guard';
+import {
   evaluateTransfer,
   getSaoPauloDateIso,
   loadTransferLimitConfig,
@@ -142,44 +147,67 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!pixKey || !pixKeyType) {
       return jsonError('Informe uma chave PIX válida e o tipo da chave.', 422);
     }
-
-    const now = new Date();
-    const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
-    const spentTodayCents = await sumTransfersOnDateCents(
-      asaas,
-      getSaoPauloDateIso(now),
-    );
-
-    const decision = evaluateTransfer({
-      amountBrl: rawBody.amount,
-      spentTodayCents,
-      user: { uid: user.uid, isAnonymous: user.isAnonymous },
-      allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
-      limits,
-    });
-    if (!decision.allowed) {
-      return jsonError(decision.reason, decision.status);
+    const idempotencyKey = rawBody.idempotencyKey;
+    if (!isValidIdempotencyKey(idempotencyKey)) {
+      return jsonError('Pedido sem identificador de transferência válido.', 400);
     }
+    const amountBrl = rawBody.amount;
+    const description = hasStringField(rawBody, 'description')
+      ? rawBody.description.slice(0, 140)
+      : 'Transferência PIX Nexo';
 
-    const transfer = await createAsaasPixTransfer(asaas, {
-      amountCents: decision.amountCents,
-      pixKey,
-      pixKeyType,
-      description: hasStringField(rawBody, 'description')
-        ? rawBody.description.slice(0, 140)
-        : 'Transferência PIX Nexo',
-      externalReference: `nexo:${user.uid}`,
-    });
-    if (!transfer.ok) {
-      return jsonError(transfer.error, transfer.status);
-    }
+    // Uma transferência por vez: a leitura do total do dia e o envio ao Asaas
+    // acontecem sem outro pedido no meio.
+    return runExclusive(async () => {
+      if (!transferDedupeRegistry.reserve(user.uid, idempotencyKey)) {
+        return jsonError(
+          'Este pedido de transferência já foi recebido. Confira o extrato antes de tentar de novo.',
+          409,
+        );
+      }
 
-    return NextResponse.json({
-      transferId: transfer.value.transferId,
-      status: transfer.value.status,
-      endToEndId: transfer.value.endToEndId,
-      receiptUrl: transfer.value.receiptUrl,
-      provider: 'ASAAS_API',
+      const now = new Date();
+      const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
+      const spentTodayCents = await sumTransfersOnDateCents(
+        asaas,
+        getSaoPauloDateIso(now),
+      );
+
+      const decision = evaluateTransfer({
+        amountBrl,
+        spentTodayCents,
+        user: { uid: user.uid, isAnonymous: user.isAnonymous },
+        allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
+        limits,
+      });
+      if (!decision.allowed) {
+        transferDedupeRegistry.release(user.uid, idempotencyKey);
+        return jsonError(decision.reason, decision.status);
+      }
+
+      const transfer = await createAsaasPixTransfer(asaas, {
+        amountCents: decision.amountCents,
+        pixKey,
+        pixKeyType,
+        description,
+        externalReference: `nexo:${user.uid}:${idempotencyKey}`,
+      });
+      if (!transfer.ok) {
+        // 502 = estado desconhecido (a resposta do Asaas não chegou): a chave
+        // segue reservada para impedir um segundo envio do mesmo pedido.
+        if (transfer.status !== 502) {
+          transferDedupeRegistry.release(user.uid, idempotencyKey);
+        }
+        return jsonError(transfer.error, transfer.status);
+      }
+
+      return NextResponse.json({
+        transferId: transfer.value.transferId,
+        status: transfer.value.status,
+        endToEndId: transfer.value.endToEndId,
+        receiptUrl: transfer.value.receiptUrl,
+        provider: 'ASAAS_API',
+      });
     });
   }
 

@@ -13,6 +13,10 @@ import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import { globalWebhookEngine } from '@/domain';
 import { getAsaasConfig } from '@/server/asaas/asaas-client';
 import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
+import {
+  authorizeWebhookSimulation,
+  simulationWebhookEngine,
+} from '@/server/webhooks/simulation-guard';
 
 const PAID_ASAAS_STATUSES = new Set([
   'RECEIVED',
@@ -46,8 +50,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     const wantsSimulation =
       request.headers.get('x-nexo-webhook-simulation') === 'true';
 
-    // A simulação do painel só vale para usuário autenticado. Sem isso, o
-    // cabeçalho seria um atalho público para pular as travas abaixo.
+    // A simulação do painel pula as travas abaixo, então só vale para titular
+    // autenticado e com a simulação ligada no ambiente.
     let isInternalTest = false;
     if (wantsSimulation) {
       const auth = await authenticateRequest(request);
@@ -55,6 +59,13 @@ export async function POST(request: Request): Promise<NextResponse> {
         return NextResponse.json(
           { ok: false, error: auth.error },
           { status: auth.status },
+        );
+      }
+      const simulation = authorizeWebhookSimulation(auth.user);
+      if (!simulation.allowed) {
+        return NextResponse.json(
+          { ok: false, error: simulation.error },
+          { status: simulation.status },
         );
       }
       isInternalTest = true;
@@ -151,7 +162,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     // TRAVA 3: Liquidação Idempotente no Motor de Conciliação
-    const auditRecord = globalWebhookEngine.settleAsaasEvent({
+    // Simulação e evento real usam motores separados: uma simulação nunca
+    // ocupa a chave de idempotência de um pagamento verdadeiro.
+    const engine = isInternalTest ? simulationWebhookEngine : globalWebhookEngine;
+    const auditRecord = engine.settleAsaasEvent({
       eventName: parsed.eventName,
       resourceId: parsed.resourceId,
       confirmedValueBrl,
