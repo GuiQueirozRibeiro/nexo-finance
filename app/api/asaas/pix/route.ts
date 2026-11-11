@@ -5,8 +5,8 @@
  * 1. Toda ação exige ID Token do Firebase válido (`Authorization: Bearer ...`).
  * 2. A conta Asaas é única, então só os titulares listados em
  *    `NEXO_TRANSFER_ALLOWED_UIDS` consultam saldo, cobram ou transferem.
- * 3. Transferências passam pela política de limites do servidor, com o total do
- *    dia lido do próprio Asaas.
+ * 3. Transferências passam por `authorizeAndSend`: fila, chave de idempotência e
+ *    limites do servidor sobre o total de saídas do dia.
  * 4. Nada é simulado: sem chave ou com erro do gateway, a resposta é um erro.
  */
 
@@ -18,20 +18,12 @@ import {
   createAsaasStaticQrCode,
   fetchAsaasBalance,
   getAsaasConfig,
-  sumTransfersOnDateCents,
+  sumOutflowOnDateCents,
 } from '@/server/asaas/asaas-client';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
+import { authorizeAndSend, isAccountHolder } from '@/server/payments/outflow';
+import { isValidIdempotencyKey } from '@/server/pix/transfer-guard';
 import {
-  type AuthenticatedUser,
-  authenticateRequest,
-  parseUidList,
-} from '@/server/auth/firebase-token-verifier';
-import {
-  isValidIdempotencyKey,
-  runExclusive,
-  transferDedupeRegistry,
-} from '@/server/pix/transfer-guard';
-import {
-  evaluateTransfer,
   getSaoPauloDateIso,
   loadTransferLimitConfig,
   resolveLimitsForMoment,
@@ -47,11 +39,6 @@ function toAsaasPixKeyType(raw: string): string | null {
 
 function jsonError(error: string, status: number): NextResponse {
   return NextResponse.json({ error }, { status });
-}
-
-function isAccountHolder(user: AuthenticatedUser): boolean {
-  if (user.isAnonymous) return false;
-  return parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS).includes(user.uid);
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -72,10 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   if (!isAccountHolder(user)) {
-    return jsonError(
-      'Esta conta ainda não está habilitada para movimentação.',
-      403,
-    );
+    return jsonError('Esta conta ainda não está habilitada para movimentação.', 403);
   }
 
   const asaas = getAsaasConfig();
@@ -91,10 +75,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (rawBody.action === 'GET_LIMITS') {
     const now = new Date();
     const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
-    const spentTodayCents = await sumTransfersOnDateCents(
-      asaas,
-      getSaoPauloDateIso(now),
-    );
+    const spentTodayCents = await sumOutflowOnDateCents(asaas, getSaoPauloDateIso(now));
     return NextResponse.json({
       perTransferBrl: limits.perTransferCents / 100,
       dailyBrl: limits.dailyCents / 100,
@@ -156,58 +137,30 @@ export async function POST(request: Request): Promise<NextResponse> {
       ? rawBody.description.slice(0, 140)
       : 'Transferência PIX Nexo';
 
-    // Uma transferência por vez: a leitura do total do dia e o envio ao Asaas
-    // acontecem sem outro pedido no meio.
-    return runExclusive(async () => {
-      if (!transferDedupeRegistry.reserve(user.uid, idempotencyKey)) {
-        return jsonError(
-          'Este pedido de transferência já foi recebido. Confira o extrato antes de tentar de novo.',
-          409,
-        );
-      }
+    const result = await authorizeAndSend({
+      user,
+      asaas,
+      idempotencyKey,
+      resolveAmountBrl: async () => ({ ok: true, value: amountBrl }),
+      send: (amountCents) =>
+        createAsaasPixTransfer(asaas, {
+          amountCents,
+          pixKey,
+          pixKeyType,
+          description,
+          externalReference: `nexo:${user.uid}:${idempotencyKey}`,
+        }),
+    });
+    if (!result.ok) {
+      return jsonError(result.error, result.status);
+    }
 
-      const now = new Date();
-      const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
-      const spentTodayCents = await sumTransfersOnDateCents(
-        asaas,
-        getSaoPauloDateIso(now),
-      );
-
-      const decision = evaluateTransfer({
-        amountBrl,
-        spentTodayCents,
-        user: { uid: user.uid, isAnonymous: user.isAnonymous },
-        allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
-        limits,
-      });
-      if (!decision.allowed) {
-        transferDedupeRegistry.release(user.uid, idempotencyKey);
-        return jsonError(decision.reason, decision.status);
-      }
-
-      const transfer = await createAsaasPixTransfer(asaas, {
-        amountCents: decision.amountCents,
-        pixKey,
-        pixKeyType,
-        description,
-        externalReference: `nexo:${user.uid}:${idempotencyKey}`,
-      });
-      if (!transfer.ok) {
-        // 502 = estado desconhecido (a resposta do Asaas não chegou): a chave
-        // segue reservada para impedir um segundo envio do mesmo pedido.
-        if (transfer.status !== 502) {
-          transferDedupeRegistry.release(user.uid, idempotencyKey);
-        }
-        return jsonError(transfer.error, transfer.status);
-      }
-
-      return NextResponse.json({
-        transferId: transfer.value.transferId,
-        status: transfer.value.status,
-        endToEndId: transfer.value.endToEndId,
-        receiptUrl: transfer.value.receiptUrl,
-        provider: 'ASAAS_API',
-      });
+    return NextResponse.json({
+      transferId: result.value.transferId,
+      status: result.value.status,
+      endToEndId: result.value.endToEndId,
+      receiptUrl: result.value.receiptUrl,
+      provider: 'ASAAS_API',
     });
   }
 

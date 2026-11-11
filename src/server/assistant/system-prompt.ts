@@ -10,7 +10,7 @@ import {
   MAX_HISTORY_MONTHS,
 } from '@/server/assistant/assistant-tools';
 
-export const DEFAULT_ASSISTANT_NAME = 'Assistente Nexo';
+export const DEFAULT_ASSISTANT_NAME = 'Tino';
 
 export function getAssistantName(
   env: Readonly<Record<string, string | undefined>> = process.env,

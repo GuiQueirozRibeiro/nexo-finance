@@ -79,7 +79,7 @@ describe('TransferDedupeRegistry', () => {
     expect(isValidIdempotencyKey('curta')).toBe(false);
     expect(isValidIdempotencyKey('com espaco e simbolos !!!!!!')).toBe(false);
     expect(isValidIdempotencyKey(undefined)).toBe(false);
-    expect(isValidIdempotencyKey(12345678901234567890)).toBe(false);
+    expect(isValidIdempotencyKey(1234567890123456)).toBe(false);
   });
 });
 

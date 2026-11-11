@@ -476,7 +476,9 @@ export function detectDuplicateCharges(
   return result;
 }
 
-function projecaoDeSaldo(ctx: AssistantToolContext): Record<string, unknown> {
+export function projecaoDeSaldo(
+  ctx: Pick<AssistantToolContext, 'data' | 'now'>,
+): Record<string, unknown> {
   const authorized = ctx.data.accounts.filter((acc) => acc.isAuthorized);
   const balanceCents = authorized.reduce((sum, acc) => sum + toCents(acc.balance), 0);
 

@@ -108,21 +108,35 @@ export function getSaoPauloDateIso(now: Date): string {
 }
 
 /**
- * Decide quais limites valem neste momento.
+ * Diz se o horário cai no período noturno. A janela pode cruzar a meia-noite
+ * (20h até 6h) ou não (por exemplo, 1h até 5h). Início igual ao fim significa
+ * que não há período noturno configurado.
+ */
+export function isNightHour(
+  hour: number,
+  nightStartHour: number,
+  nightEndHour: number,
+): boolean {
+  if (nightStartHour === nightEndHour) return false;
+  return nightStartHour > nightEndHour
+    ? hour >= nightStartHour || hour < nightEndHour
+    : hour >= nightStartHour && hour < nightEndHour;
+}
+
+/**
+ * Decide quais limites valem neste momento: os noturnos dentro da janela
+ * configurada (padrão 20h às 6h, horário de Brasília) e os diurnos fora dela.
  *
- * TODO(Guilherme): esta é a regra de negócio que define o apetite de risco do banco.
- * A versão abaixo é a mais conservadora possível: aplica SEMPRE o limite noturno,
- * a qualquer hora, até você escrever a regra. Use `getSaoPauloHour(now)` com
- * `config.nightStartHour` e `config.nightEndHour` (a janela cruza a meia-noite:
- * 20h até 6h) para devolver `config.night` de noite e `config.base` de dia.
- * Pense também se fim de semana e feriado devem contar como período noturno.
+ * Fim de semana e feriado seguem a mesma regra de horário. Para tratá-los como
+ * período noturno o dia inteiro, este é o único ponto a mudar.
  */
 export function resolveLimitsForMoment(
   now: Date,
   config: TransferLimitConfig,
 ): TransferLimits {
-  void now;
-  return config.night;
+  return isNightHour(getSaoPauloHour(now), config.nightStartHour, config.nightEndHour)
+    ? config.night
+    : config.base;
 }
 
 function toCents(amountBrl: number): number | null {
@@ -157,7 +171,7 @@ export function evaluateTransfer(input: TransferPolicyInput): TransferDecision {
     return {
       allowed: false,
       status: 403,
-      reason: 'Esta conta ainda não está habilitada para transferências.',
+      reason: 'Esta conta ainda não está habilitada para movimentação.',
     };
   }
 
@@ -174,7 +188,7 @@ export function evaluateTransfer(input: TransferPolicyInput): TransferDecision {
     return {
       allowed: false,
       status: 422,
-      reason: `Valor acima do limite por transferência neste horário (${formatBrl(input.limits.perTransferCents)}).`,
+      reason: `Valor acima do limite por operação neste horário (${formatBrl(input.limits.perTransferCents)}).`,
     };
   }
 
@@ -182,7 +196,7 @@ export function evaluateTransfer(input: TransferPolicyInput): TransferDecision {
     return {
       allowed: false,
       status: 503,
-      reason: 'Não foi possível conferir o total transferido hoje. Tente novamente em instantes.',
+      reason: 'Não foi possível conferir o total movimentado hoje. Tente novamente em instantes.',
     };
   }
 
