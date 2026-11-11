@@ -14,6 +14,7 @@ import {
   type AppFlavor,
   BrowserConnectionChecker,
   type DeepReadonly,
+  FirebaseClientManager,
   FlavorConfig,
   type InstitutionCode,
   NoParams,
@@ -243,7 +244,7 @@ export class FinanceViewModel {
       try {
         await fetch('/api/open-finance/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await FirebaseClientManager.buildApiHeaders(),
           body: JSON.stringify({ institution }),
         });
       } catch {
@@ -666,7 +667,10 @@ export class FinanceViewModel {
     await this.loadDashboard();
     this._emit({
       lastPixReceipt: result.value,
-      feedbackBanner: `PIX de R$ ${result.value.amount.toFixed(2)} enviado para ${result.value.recipientName} (${result.value.endToEndId}).`,
+      feedbackBanner:
+        result.value.provider === 'SANDBOX_SIMULATOR'
+          ? `Simulação DEV: PIX de R$ ${result.value.amount.toFixed(2)} para ${result.value.recipientName}. Nenhum dinheiro foi movimentado.`
+          : `PIX de R$ ${result.value.amount.toFixed(2)} enviado para ${result.value.recipientName} (${result.value.endToEndId || result.value.transferId}).`,
     });
     return true;
   }

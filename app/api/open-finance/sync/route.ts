@@ -9,8 +9,14 @@
 
 import { NextResponse } from 'next/server';
 import { hasStringField, isPlainRecord } from '@/core';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 
 export async function POST(request: Request) {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
   try {
     const rawBody: unknown = await request.json();
     if (!isPlainRecord(rawBody) || !hasStringField(rawBody, 'institution')) {

@@ -127,6 +127,30 @@ export class FirebaseClientManager {
     return FirebaseClientManager._currentUser;
   }
 
+  /**
+   * ID Token do usuário autenticado, renovado pelo SDK quando está perto de expirar.
+   * É o que as rotas do BFF exigem em `Authorization: Bearer ...`.
+   */
+  public static async getIdToken(): Promise<string | null> {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    try {
+      const { auth } = FirebaseClientManager._ensureInitialized();
+      return auth.currentUser ? await auth.currentUser.getIdToken() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Cabeçalhos JSON com o token do usuário, para chamadas às rotas `/api/*`. */
+  public static async buildApiHeaders(): Promise<Record<string, string>> {
+    const token = await FirebaseClientManager.getIdToken();
+    return token
+      ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+      : { 'Content-Type': 'application/json' };
+  }
+
   public static subscribe(listener: AuthStateListener): () => void {
     if (typeof window !== 'undefined') {
       FirebaseClientManager._ensureInitialized();

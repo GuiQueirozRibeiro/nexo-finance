@@ -9,7 +9,6 @@
 
 import { NextResponse } from 'next/server';
 import { InstitutionCode, isPlainRecord } from '@/core';
-import { globalWebhookEngine } from '@/domain';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -45,8 +44,9 @@ export async function GET(): Promise<NextResponse> {
         asaasWebhook: '/api/webhooks/asaas',
         pluggyWebhook: '/api/webhooks/pluggy',
         mobileBff: '/api/v1/mobile',
+        mobileOverview: '/api/v1/mobile/overview',
+        assistantChat: '/api/assistant/chat',
       },
-      webhookAuditLog: globalWebhookEngine.getAuditLog(),
     },
     { headers: CORS_HEADERS },
   );
@@ -68,7 +68,6 @@ export async function POST(request: Request): Promise<NextResponse> {
         platform:
           request.headers.get('x-nexo-client-platform') ?? 'react-native-expo',
         timestampIso: new Date().toISOString(),
-        webhookAuditLog: globalWebhookEngine.getAuditLog(),
       },
       { headers: CORS_HEADERS },
     );

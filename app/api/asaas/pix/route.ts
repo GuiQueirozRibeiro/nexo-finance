@@ -1,220 +1,187 @@
 /**
- * Route Handler Next.js (/api/asaas/pix) — Ponte segura para a API do Asaas.
+ * Route Handler Next.js (/api/asaas/pix): ponte autenticada para a conta Asaas.
  *
- * - Quando ASAAS_API_KEY está configurada no servidor (.env.local / Vercel),
- *   comunica-se diretamente com o endpoint oficial do Asaas (`/pix/qrCodes/static`, `/transfers` ou `/finance/balance`).
- * - Gera imagem do QR Code em alta definição (base64 PNG) diretamente para escaneamento real por qualquer banco.
+ * Regras desta rota:
+ * 1. Toda ação exige ID Token do Firebase válido (`Authorization: Bearer ...`).
+ * 2. A conta Asaas é única, então só os titulares listados em
+ *    `NEXO_TRANSFER_ALLOWED_UIDS` consultam saldo, cobram ou transferem.
+ * 3. Transferências passam pela política de limites do servidor, com o total do
+ *    dia lido do próprio Asaas.
+ * 4. Nada é simulado: sem chave ou com erro do gateway, a resposta é um erro.
  */
 
 import { NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
+import {
+  createAsaasPixTransfer,
+  createAsaasStaticQrCode,
+  fetchAsaasBalance,
+  getAsaasConfig,
+  sumTransfersOnDateCents,
+} from '@/server/asaas/asaas-client';
+import {
+  type AuthenticatedUser,
+  authenticateRequest,
+  parseUidList,
+} from '@/server/auth/firebase-token-verifier';
+import {
+  evaluateTransfer,
+  getSaoPauloDateIso,
+  loadTransferLimitConfig,
+  resolveLimitsForMoment,
+} from '@/server/pix/transfer-policy';
+
+const PIX_KEY_TYPES: readonly string[] = ['CPF', 'CNPJ', 'EMAIL', 'PHONE', 'EVP'];
+
+/** O domínio usa RANDOM para chave aleatória; o Asaas chama de EVP. */
+function toAsaasPixKeyType(raw: string): string | null {
+  const normalized = raw === 'RANDOM' ? 'EVP' : raw;
+  return PIX_KEY_TYPES.includes(normalized) ? normalized : null;
+}
+
+function jsonError(error: string, status: number): NextResponse {
+  return NextResponse.json({ error }, { status });
+}
+
+function isAccountHolder(user: AuthenticatedUser): boolean {
+  if (user.isAnonymous) return false;
+  return parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS).includes(user.uid);
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return jsonError(auth.error, auth.status);
+  }
+  const user = auth.user;
+
+  let rawBody: unknown;
   try {
-    const rawBody: unknown = await request.json();
-    if (!isPlainRecord(rawBody) || !hasStringField(rawBody, 'action')) {
-      return NextResponse.json(
-        { error: 'Payload inválido: informe o campo action.' },
-        { status: 400 },
-      );
-    }
-
-    const asaasApiKey = process.env.ASAAS_API_KEY?.trim();
-    const defaultBaseUrl = asaasApiKey?.startsWith('$aact_prod_')
-      ? 'https://api.asaas.com/api/v3'
-      : 'https://sandbox.asaas.com/api/v3';
-    const asaasBaseUrl = process.env.ASAAS_BASE_URL?.trim() || defaultBaseUrl;
-
-    // CONSULTA DE SALDO REAL DO ASAAS
-    if (rawBody.action === 'GET_BALANCE') {
-      if (asaasApiKey) {
-        try {
-          const res = await fetch(`${asaasBaseUrl}/finance/balance`, {
-            headers: {
-              'Content-Type': 'application/json',
-              access_token: asaasApiKey,
-            },
-          });
-          if (res.ok) {
-            const data: unknown = await res.json();
-            if (isPlainRecord(data) && hasNumberField(data, 'balance')) {
-              return NextResponse.json({
-                balance: data.balance,
-                provider: 'ASAAS_API',
-              });
-            }
-          }
-        } catch (err) {
-          console.error('Falha ao consultar saldo Asaas:', err);
-        }
-      }
-      return NextResponse.json({
-        balance: 0,
-        provider: 'FALLBACK',
-      });
-    }
-
-    // GERAÇÃO DE QR CODE PIX REAL (RECEBER)
-    if (rawBody.action === 'CREATE_QR_CODE') {
-      const amount = hasNumberField(rawBody, 'amount') ? rawBody.amount : 100;
-      const description = hasStringField(rawBody, 'description')
-        ? rawBody.description
-        : 'Cobrança Nexo Finance';
-
-      let copyPastePayload = '';
-      let asaasEncodedImage = '';
-      let chargeId = `asaas-${Date.now()}`;
-
-      if (asaasApiKey) {
-        try {
-          const asaasResponse = await fetch(`${asaasBaseUrl}/pix/qrCodes/static`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              access_token: asaasApiKey,
-            },
-            body: JSON.stringify({
-              value: amount,
-              description,
-              format: 'ALL',
-            }),
-          });
-
-          if (asaasResponse.ok) {
-            const asaasJson: unknown = await asaasResponse.json();
-            if (isPlainRecord(asaasJson) && hasStringField(asaasJson, 'payload')) {
-              copyPastePayload = asaasJson.payload;
-              if (hasStringField(asaasJson, 'encodedImage')) {
-                asaasEncodedImage = asaasJson.encodedImage;
-              }
-              if (hasStringField(asaasJson, 'id')) {
-                chargeId = asaasJson.id;
-              }
-            }
-          } else {
-            const errJson: unknown = await asaasResponse.json().catch(() => null);
-            console.warn('Asaas PIX QR Code warning:', errJson);
-          }
-        } catch (err) {
-          console.error('Erro de conexão com Asaas:', err);
-        }
-      }
-
-      // Se não obteve payload do Asaas (ex: chave sem permissão PIX ou modo local), gera payload padrão EMV
-      if (!copyPastePayload) {
-        const formatted = amount.toFixed(2);
-        copyPastePayload = `00020126580014BR.GOV.BCB.PIX0136nexo-asaas@eximiatech.com.br520400005303986540${formatted.length}${formatted}5802BR5913EXIMIA TECH6008BRASILIA6304F9A1`;
-      }
-
-      // Gera a imagem do QR Code em alta definição garantida (PNG base64)
-      let qrCodeDataUrl = asaasEncodedImage
-        ? `data:image/png;base64,${asaasEncodedImage}`
-        : '';
-
-      if (!qrCodeDataUrl) {
-        try {
-          qrCodeDataUrl = await QRCode.toDataURL(copyPastePayload, {
-            width: 320,
-            margin: 2,
-            color: {
-              dark: '#000000',
-              light: '#ffffff',
-            },
-          });
-        } catch {
-          qrCodeDataUrl = '';
-        }
-      }
-
-      return NextResponse.json({
-        id: chargeId,
-        copyPasteCode: copyPastePayload,
-        qrCodeDataUrl,
-        expiresAtIso: new Date(Date.now() + 3600 * 1000).toISOString(),
-        provider: asaasApiKey ? 'ASAAS_API' : 'SANDBOX_SIMULATOR',
-      });
-    }
-
-    // EXECUÇÃO DE TRANSFERÊNCIA PIX (ENVIAR)
-    if (rawBody.action === 'CREATE_TRANSFER') {
-      const amount = hasNumberField(rawBody, 'amount') ? rawBody.amount : 10;
-      const pixKey = hasStringField(rawBody, 'pixKey') ? rawBody.pixKey : '';
-      const pixKeyType = hasStringField(rawBody, 'pixKeyType')
-        ? rawBody.pixKeyType
-        : 'EMAIL';
-      const description = hasStringField(rawBody, 'description')
-        ? rawBody.description
-        : 'Transferência PIX Nexo';
-
-      if (asaasApiKey) {
-        try {
-          const asaasResponse = await fetch(`${asaasBaseUrl}/transfers`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              access_token: asaasApiKey,
-            },
-            body: JSON.stringify({
-              value: amount,
-              pixAddressKey: pixKey,
-              pixAddressKeyType: pixKeyType,
-              description,
-            }),
-          });
-
-          const asaasJson: unknown = await asaasResponse.json().catch(() => null);
-
-          if (asaasResponse.ok && isPlainRecord(asaasJson) && hasStringField(asaasJson, 'id')) {
-            return NextResponse.json({
-              transferId: asaasJson.id,
-              endToEndId: `E4610001${Date.now()}`,
-              provider: 'ASAAS_API',
-              status: hasStringField(asaasJson, 'status') ? asaasJson.status : 'DONE',
-            });
-          }
-
-          // Se a API retornou erro (ex: saldo insuficiente na conta do Asaas), repassa o motivo real
-          let errorDescription = 'Falha ao autorizar transferência no Asaas.';
-          if (
-            isPlainRecord(asaasJson) &&
-            Array.isArray(asaasJson.errors) &&
-            asaasJson.errors.length > 0 &&
-            isPlainRecord(asaasJson.errors[0]) &&
-            hasStringField(asaasJson.errors[0], 'description')
-          ) {
-            errorDescription = asaasJson.errors[0].description;
-          }
-
-          return NextResponse.json(
-            {
-              error: errorDescription,
-              provider: 'ASAAS_API',
-            },
-            { status: 400 },
-          );
-        } catch (err) {
-          console.error('Erro na chamada de transferências Asaas:', err);
-        }
-      }
-
-      // Modo de demonstração / Sandbox
-      return NextResponse.json({
-        transferId: `sandbox-tx-${Date.now()}`,
-        endToEndId: `E461000120261109${Math.floor(100000 + Math.random() * 900000)}`,
-        provider: 'SANDBOX_SIMULATOR',
-        status: 'DONE',
-      });
-    }
-
-    return NextResponse.json(
-      { error: `Ação desconhecida: ${rawBody.action}` },
-      { status: 400 },
-    );
+    rawBody = await request.json();
   } catch {
-    return NextResponse.json(
-      { error: 'Falha interna ao processar requisição PIX.' },
-      { status: 500 },
+    return jsonError('Payload inválido.', 400);
+  }
+  if (!isPlainRecord(rawBody) || !hasStringField(rawBody, 'action')) {
+    return jsonError('Payload inválido: informe o campo action.', 400);
+  }
+
+  if (!isAccountHolder(user)) {
+    return jsonError(
+      'Esta conta ainda não está habilitada para movimentação.',
+      403,
     );
   }
+
+  const asaas = getAsaasConfig();
+
+  if (rawBody.action === 'GET_BALANCE') {
+    const balance = await fetchAsaasBalance(asaas);
+    if (!balance.ok) {
+      return jsonError(balance.error, balance.status);
+    }
+    return NextResponse.json({ balance: balance.value, provider: 'ASAAS_API' });
+  }
+
+  if (rawBody.action === 'GET_LIMITS') {
+    const now = new Date();
+    const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
+    const spentTodayCents = await sumTransfersOnDateCents(
+      asaas,
+      getSaoPauloDateIso(now),
+    );
+    return NextResponse.json({
+      perTransferBrl: limits.perTransferCents / 100,
+      dailyBrl: limits.dailyCents / 100,
+      spentTodayBrl: spentTodayCents === null ? null : spentTodayCents / 100,
+    });
+  }
+
+  if (rawBody.action === 'CREATE_QR_CODE') {
+    if (!hasNumberField(rawBody, 'amount') || rawBody.amount <= 0) {
+      return jsonError('Informe um valor maior que zero.', 422);
+    }
+    const description = hasStringField(rawBody, 'description')
+      ? rawBody.description.slice(0, 140)
+      : 'Cobrança Nexo Finance';
+
+    const charge = await createAsaasStaticQrCode(asaas, {
+      amountCents: Math.round(rawBody.amount * 100),
+      description,
+    });
+    if (!charge.ok) {
+      return jsonError(charge.error, charge.status);
+    }
+
+    let qrCodeDataUrl = charge.value.encodedImage
+      ? `data:image/png;base64,${charge.value.encodedImage}`
+      : '';
+    if (!qrCodeDataUrl) {
+      qrCodeDataUrl = await QRCode.toDataURL(charge.value.payload, {
+        width: 320,
+        margin: 2,
+      }).catch(() => '');
+    }
+
+    return NextResponse.json({
+      id: charge.value.id,
+      copyPasteCode: charge.value.payload,
+      qrCodeDataUrl,
+      provider: 'ASAAS_API',
+    });
+  }
+
+  if (rawBody.action === 'CREATE_TRANSFER') {
+    if (!hasNumberField(rawBody, 'amount')) {
+      return jsonError('Informe o valor da transferência.', 422);
+    }
+    const pixKey = hasStringField(rawBody, 'pixKey') ? rawBody.pixKey.trim() : '';
+    const pixKeyType = hasStringField(rawBody, 'pixKeyType')
+      ? toAsaasPixKeyType(rawBody.pixKeyType)
+      : null;
+    if (!pixKey || !pixKeyType) {
+      return jsonError('Informe uma chave PIX válida e o tipo da chave.', 422);
+    }
+
+    const now = new Date();
+    const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
+    const spentTodayCents = await sumTransfersOnDateCents(
+      asaas,
+      getSaoPauloDateIso(now),
+    );
+
+    const decision = evaluateTransfer({
+      amountBrl: rawBody.amount,
+      spentTodayCents,
+      user: { uid: user.uid, isAnonymous: user.isAnonymous },
+      allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
+      limits,
+    });
+    if (!decision.allowed) {
+      return jsonError(decision.reason, decision.status);
+    }
+
+    const transfer = await createAsaasPixTransfer(asaas, {
+      amountCents: decision.amountCents,
+      pixKey,
+      pixKeyType,
+      description: hasStringField(rawBody, 'description')
+        ? rawBody.description.slice(0, 140)
+        : 'Transferência PIX Nexo',
+      externalReference: `nexo:${user.uid}`,
+    });
+    if (!transfer.ok) {
+      return jsonError(transfer.error, transfer.status);
+    }
+
+    return NextResponse.json({
+      transferId: transfer.value.transferId,
+      status: transfer.value.status,
+      endToEndId: transfer.value.endToEndId,
+      receiptUrl: transfer.value.receiptUrl,
+      provider: 'ASAAS_API',
+    });
+  }
+
+  return jsonError(`Ação desconhecida: ${rawBody.action}`, 400);
 }

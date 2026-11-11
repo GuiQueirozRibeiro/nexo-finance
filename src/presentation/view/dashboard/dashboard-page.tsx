@@ -471,12 +471,11 @@ export function DashboardPage({
   const handleOpenPluggyConnect = async () => {
     setIsGeneratingPluggyToken(true);
     try {
+      // O servidor usa o UID do token verificado; o corpo não carrega identidade.
       const res = await fetch('/api/connect-token', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientUserId: authUser?.uid ?? 'nexo-finance-user',
-        }),
+        headers: await FirebaseClientManager.buildApiHeaders(),
+        body: JSON.stringify({}),
       });
       const data: unknown = await res.json();
       if (
@@ -516,6 +515,7 @@ export function DashboardPage({
     try {
       const res = await fetch(
         `/api/open-finance/accounts?itemId=${encodeURIComponent(itemId)}`,
+        { headers: await FirebaseClientManager.buildApiHeaders() },
       );
       const data = (await res.json()) as {
         readonly accounts?: readonly {
@@ -855,7 +855,7 @@ NEWFILEVERSION:100
       const res = await fetch('/api/webhooks/asaas', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          ...(await FirebaseClientManager.buildApiHeaders()),
           'x-nexo-webhook-simulation': 'true',
         },
         body: JSON.stringify({
@@ -909,7 +909,7 @@ NEWFILEVERSION:100
       const res = await fetch('/api/webhooks/pluggy', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          ...(await FirebaseClientManager.buildApiHeaders()),
           'x-nexo-webhook-simulation': 'true',
         },
         body: JSON.stringify({
@@ -2270,7 +2270,11 @@ NEWFILEVERSION:100
                     {state.lastPixReceipt.pixKey})
                   </p>
                   <p className="font-mono nexo-text-muted mt-0.5">
-                    EndToEndId: {state.lastPixReceipt.endToEndId}
+                    {state.lastPixReceipt.provider === 'SANDBOX_SIMULATOR'
+                      ? 'Simulação do modo DEV: nenhum dinheiro foi movimentado.'
+                      : state.lastPixReceipt.endToEndId
+                        ? `EndToEndId: ${state.lastPixReceipt.endToEndId}`
+                        : `Em processamento no Asaas (${state.lastPixReceipt.transferId}).`}
                   </p>
                 </div>
               </section>

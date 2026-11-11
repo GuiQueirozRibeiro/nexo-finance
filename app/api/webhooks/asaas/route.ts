@@ -11,6 +11,8 @@
 import { NextResponse } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import { globalWebhookEngine } from '@/domain';
+import { getAsaasConfig } from '@/server/asaas/asaas-client';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 
 const PAID_ASAAS_STATUSES = new Set([
   'RECEIVED',
@@ -29,14 +31,11 @@ export async function GET(): Promise<NextResponse> {
     securityLocks: {
       tokenHeaderValidation: hasWebhookToken
         ? 'ENFORCED'
-        : 'OPEN_FOR_SANDBOX_OR_UNSET',
-      remoteApiDoubleCheck: hasApiKey ? 'ACTIVE' : 'SANDBOX_FALLBACK',
+        : 'REJECTING_UNTIL_TOKEN_IS_SET',
+      remoteApiDoubleCheck: hasApiKey ? 'ACTIVE' : 'UNAVAILABLE',
       idempotencyEngine: 'ACTIVE',
     },
     processedCount: globalWebhookEngine.getProcessedCount(),
-    recentEvents: globalWebhookEngine
-      .getAuditLog()
-      .filter((item) => item.provider === 'ASAAS_PIX'),
   });
 }
 
@@ -44,18 +43,40 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const expectedToken = process.env.ASAAS_WEBHOOK_TOKEN?.trim();
     const incomingToken = request.headers.get('asaas-access-token')?.trim();
-    const isInternalTest =
+    const wantsSimulation =
       request.headers.get('x-nexo-webhook-simulation') === 'true';
 
-    // TRAVA 1: Validação de token secreto do Webhook Asaas (quando configurado na Vercel)
-    if (expectedToken && !isInternalTest && incomingToken !== expectedToken) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: 'Token de webhook Asaas inválido (asaas-access-token).',
-        },
-        { status: 401 },
-      );
+    // A simulação do painel só vale para usuário autenticado. Sem isso, o
+    // cabeçalho seria um atalho público para pular as travas abaixo.
+    let isInternalTest = false;
+    if (wantsSimulation) {
+      const auth = await authenticateRequest(request);
+      if (!auth.ok) {
+        return NextResponse.json(
+          { ok: false, error: auth.error },
+          { status: auth.status },
+        );
+      }
+      isInternalTest = true;
+    }
+
+    // TRAVA 1: token secreto do webhook. Sem token configurado, o evento real é recusado.
+    if (!isInternalTest) {
+      if (!expectedToken) {
+        return NextResponse.json(
+          { ok: false, error: 'Webhook Asaas sem token configurado no servidor.' },
+          { status: 503 },
+        );
+      }
+      if (incomingToken !== expectedToken) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'Token de webhook Asaas inválido (asaas-access-token).',
+          },
+          { status: 401 },
+        );
+      }
     }
 
     const rawBody: unknown = await request.json();
@@ -69,11 +90,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const parsed = parsedEither.value;
-    const asaasApiKey = process.env.ASAAS_API_KEY?.trim();
-    const defaultBaseUrl = asaasApiKey?.startsWith('$aact_prod_')
-      ? 'https://api.asaas.com/api/v3'
-      : 'https://sandbox.asaas.com/api/v3';
-    const asaasBaseUrl = process.env.ASAAS_BASE_URL?.trim() || defaultBaseUrl;
+    const asaasConfig = getAsaasConfig();
+    const asaasApiKey = asaasConfig?.apiKey;
+    const asaasBaseUrl = asaasConfig?.baseUrl ?? '';
 
     let verifiedWithRemoteApi = false;
     let confirmedValueBrl = parsed.rawAmount;
@@ -120,6 +139,15 @@ export async function POST(request: Request): Promise<NextResponse> {
           err,
         );
       }
+    }
+
+    // Evento real que mexe em saldo só é liquidado depois de confirmado no Asaas.
+    // O 502 faz o Asaas reenviar o evento mais tarde.
+    if (!isInternalTest && parsed.isHandled && !verifiedWithRemoteApi) {
+      return NextResponse.json(
+        { ok: false, error: 'Evento não confirmado na API do Asaas.' },
+        { status: 502 },
+      );
     }
 
     // TRAVA 3: Liquidação Idempotente no Motor de Conciliação

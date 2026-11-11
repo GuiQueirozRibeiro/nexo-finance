@@ -1,12 +1,15 @@
 /**
  * DataSource do Gateway PIX (Asaas API / Sandbox Simulator).
  * Respeita o Flavor ativo em FlavorConfig:
- * - DEV: Simula instantaneamente o QR Code PIX EMV (BRCode) e comprovantes de transferência.
- * - PROD: Chama o Route Handler `/api/asaas/pix` para integração com a conta Asaas configurada.
+ * - DEV: simula localmente o QR Code e o comprovante, sempre rotulados como `SANDBOX_SIMULATOR`.
+ * - PROD: chama o Route Handler autenticado `/api/asaas/pix`. Qualquer falha vira
+ *   `ServerException`; no modo PROD nunca existe comprovante simulado.
  */
 
 import {
+  FirebaseClientManager,
   FlavorConfig,
+  ServerException,
   hasStringField,
   isPlainRecord,
 } from '@/core';
@@ -22,6 +25,8 @@ export interface IPixGatewayDataSource {
   executePixTransfer(request: PixTransferRequest): Promise<PixTransferReceipt>;
 }
 
+const STATIC_QR_VALIDITY_MS = 30 * 60 * 1000;
+
 export class PixGatewayDataSourceImpl implements IPixGatewayDataSource {
   private _buildEmvCopyPaste(amount: number, description: string): string {
     const formattedAmount = amount.toFixed(2);
@@ -32,70 +37,75 @@ export class PixGatewayDataSourceImpl implements IPixGatewayDataSource {
     return `00020126580014BR.GOV.BCB.PIX0136eximia-nexo-pix@eximiatech.com.br520400005303986540${formattedAmount.length}${formattedAmount}5802BR5913EXIMIA TECH6008BRASILIA62190515${cleanDesc}6304A1B2`;
   }
 
+  private _isLiveGateway(): boolean {
+    return FlavorConfig.getProfile().gateway.mode === 'ASAAS_AND_OPEN_FINANCE_API';
+  }
+
+  /** Chamada autenticada ao BFF. Lança `ServerException` com a mensagem real do servidor. */
+  private async _postToGateway(
+    body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const endpoint = '/api/asaas/pix';
+    if (typeof fetch !== 'function') {
+      throw new ServerException('Gateway PIX indisponível neste ambiente.', 503, endpoint);
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: await FirebaseClientManager.buildApiHeaders(),
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new ServerException('Sem conexão com o gateway PIX.', 503, endpoint);
+    }
+
+    const rawData: unknown = await response.json().catch(() => null);
+    if (!response.ok || !isPlainRecord(rawData)) {
+      const message =
+        isPlainRecord(rawData) && hasStringField(rawData, 'error')
+          ? rawData.error
+          : `Gateway PIX respondeu com HTTP ${response.status}.`;
+      throw new ServerException(message, response.status, endpoint);
+    }
+    return rawData;
+  }
+
   public async createPixCharge(
     amount: number,
     description: string,
   ): Promise<PixChargeEntity> {
-    const profile = FlavorConfig.getProfile();
-    const expiresAtIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    const expiresAtIso = new Date(Date.now() + STATIC_QR_VALIDITY_MS).toISOString();
 
-    if (typeof window !== 'undefined' && typeof fetch === 'function') {
-      try {
-        const endpoint =
-          profile.gateway.mode === 'ASAAS_AND_OPEN_FINANCE_API'
-            ? profile.gateway.asaasProxyEndpoint
-            : '/api/asaas/pix';
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'CREATE_QR_CODE',
-            amount,
-            description,
-          }),
-        });
-
-        if (response.ok) {
-          const rawData: unknown = await response.json();
-          if (
-            isPlainRecord(rawData) &&
-            hasStringField(rawData, 'copyPasteCode')
-          ) {
-            const tuple: PixQrPayloadTuple = [
-              rawData.copyPasteCode,
-              typeof rawData.expiresAtIso === 'string'
-                ? rawData.expiresAtIso
-                : expiresAtIso,
-            ];
-            return {
-              id:
-                typeof rawData.id === 'string'
-                  ? rawData.id
-                  : `asaas-${Date.now()}`,
-              description,
-              amount,
-              status: 'CONFIRMED',
-              qrPayload: tuple,
-              qrCodeDataUrl:
-                typeof rawData.qrCodeDataUrl === 'string'
-                  ? rawData.qrCodeDataUrl
-                  : undefined,
-              provider:
-                rawData.provider === 'ASAAS_API'
-                  ? 'ASAAS_API'
-                  : 'SANDBOX_SIMULATOR',
-              createdAtIso: new Date().toISOString(),
-            };
-          }
-        }
-      } catch {
-        // Prossegue para o gerador EMV local se offline
+    if (this._isLiveGateway()) {
+      const rawData = await this._postToGateway({
+        action: 'CREATE_QR_CODE',
+        amount,
+        description,
+      });
+      if (!hasStringField(rawData, 'copyPasteCode')) {
+        throw new ServerException('O gateway não devolveu o código PIX.', 502);
       }
+      const tuple: PixQrPayloadTuple = [rawData.copyPasteCode, expiresAtIso];
+      return {
+        id: hasStringField(rawData, 'id') ? rawData.id : '',
+        description,
+        amount,
+        status: 'CONFIRMED',
+        qrPayload: tuple,
+        qrCodeDataUrl: hasStringField(rawData, 'qrCodeDataUrl')
+          ? rawData.qrCodeDataUrl
+          : undefined,
+        provider: 'ASAAS_API',
+        createdAtIso: new Date().toISOString(),
+      };
     }
 
-    const copyPaste = this._buildEmvCopyPaste(amount, description);
-    const qrTuple: PixQrPayloadTuple = [copyPaste, expiresAtIso];
-
+    const qrTuple: PixQrPayloadTuple = [
+      this._buildEmvCopyPaste(amount, description),
+      expiresAtIso,
+    ];
     return {
       id: `pix-qr-${Date.now()}`,
       description,
@@ -110,58 +120,34 @@ export class PixGatewayDataSourceImpl implements IPixGatewayDataSource {
   public async executePixTransfer(
     request: PixTransferRequest,
   ): Promise<PixTransferReceipt> {
-    const profile = FlavorConfig.getProfile();
-
-    if (typeof window !== 'undefined' && typeof fetch === 'function') {
-      try {
-        const endpoint =
-          profile.gateway.mode === 'ASAAS_AND_OPEN_FINANCE_API'
-            ? profile.gateway.asaasProxyEndpoint
-            : '/api/asaas/pix';
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'CREATE_TRANSFER',
-            ...request,
-          }),
-        });
-
-        if (response.ok) {
-          const rawData: unknown = await response.json();
-          if (isPlainRecord(rawData) && hasStringField(rawData, 'transferId')) {
-            return {
-              transferId: rawData.transferId,
-              endToEndId:
-                typeof rawData.endToEndId === 'string'
-                  ? rawData.endToEndId
-                  : `E461000120261109${Date.now()}`,
-              recipientName: request.recipientName,
-              pixKeyType: request.pixKeyType,
-              pixKey: request.pixKey,
-              amount: request.amount,
-              status: 'CONFIRMED',
-              provider:
-                rawData.provider === 'ASAAS_API'
-                  ? 'ASAAS_API'
-                  : 'SANDBOX_SIMULATOR',
-              processedAtIso: new Date().toISOString(),
-            };
-          }
-        } else {
-          const errData: unknown = await response.json().catch(() => null);
-          if (isPlainRecord(errData) && hasStringField(errData, 'error')) {
-            throw new Error(errData.error);
-          }
-        }
-      } catch {
-        // Prossegue para o gerador local se offline
+    if (this._isLiveGateway()) {
+      const rawData = await this._postToGateway({
+        action: 'CREATE_TRANSFER',
+        amount: request.amount,
+        pixKey: request.pixKey,
+        pixKeyType: request.pixKeyType,
+        description: request.description,
+      });
+      if (!hasStringField(rawData, 'transferId')) {
+        throw new ServerException('O gateway não confirmou a transferência.', 502);
       }
+      return {
+        transferId: rawData.transferId,
+        // O identificador do SPI só existe depois da liquidação; vazio até lá.
+        endToEndId: hasStringField(rawData, 'endToEndId') ? rawData.endToEndId : '',
+        recipientName: request.recipientName,
+        pixKeyType: request.pixKeyType,
+        pixKey: request.pixKey,
+        amount: request.amount,
+        status: rawData.status === 'DONE' ? 'CONFIRMED' : 'PENDING',
+        provider: 'ASAAS_API',
+        processedAtIso: new Date().toISOString(),
+      };
     }
 
     return {
-      transferId: `pix-tx-${Date.now()}`,
-      endToEndId: `E461000120261109${Math.floor(100000 + Math.random() * 900000)}`,
+      transferId: `sandbox-tx-${Date.now()}`,
+      endToEndId: '',
       recipientName: request.recipientName,
       pixKeyType: request.pixKeyType,
       pixKey: request.pixKey,

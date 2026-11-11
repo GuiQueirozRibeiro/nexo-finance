@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isPlainRecord } from '@/core';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 
 /**
  * Rota Server-Side Oficial Pluggy Connect Token (/api/connect-token)
@@ -10,26 +11,23 @@ import { isPlainRecord } from '@/core';
  * 3. Retorna `{ accessToken }` para o frontend abrir o widget oficial do Pluggy Connect sem expor segredos no navegador.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  // Só usuário autenticado emite Connect Token, e o vínculo é sempre com o
+  // UID do token verificado, nunca com um identificador vindo do corpo.
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json(
+      { accessToken: null, message: auth.error },
+      { status: auth.status },
+    );
+  }
+  const clientUserId = auth.user.uid;
+
   const clientId =
     process.env.PLUGGY_CLIENT_ID?.trim() ?? process.env.CLIENT_ID?.trim() ?? '';
   const clientSecret =
     process.env.PLUGGY_CLIENT_SECRET?.trim() ??
     process.env.CLIENT_SECRET?.trim() ??
     '';
-
-  let clientUserId = 'nexo-default-user';
-  try {
-    const rawBody: unknown = await request.json();
-    if (
-      isPlainRecord(rawBody) &&
-      typeof rawBody.clientUserId === 'string' &&
-      rawBody.clientUserId.trim().length > 0
-    ) {
-      clientUserId = rawBody.clientUserId.trim();
-    }
-  } catch {
-    // Corpo vazio é permitido
-  }
 
   if (!clientId || !clientSecret) {
     return NextResponse.json(

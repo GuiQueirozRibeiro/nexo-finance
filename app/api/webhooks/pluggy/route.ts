@@ -8,6 +8,7 @@
 import { NextResponse } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import { globalWebhookEngine } from '@/domain';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 
 export async function GET(): Promise<NextResponse> {
   const hasPluggyCredentials = Boolean(
@@ -22,13 +23,10 @@ export async function GET(): Promise<NextResponse> {
     securityLocks: {
       webhookSecretHeader: hasWebhookSecret
         ? 'ENFORCED'
-        : 'OPEN_FOR_SANDBOX_OR_UNSET',
-      pluggyLiveAuth: hasPluggyCredentials ? 'ACTIVE' : 'SANDBOX_FALLBACK',
+        : 'REJECTING_UNTIL_SECRET_IS_SET',
+      pluggyLiveAuth: hasPluggyCredentials ? 'ACTIVE' : 'UNAVAILABLE',
       idempotencyEngine: 'ACTIVE',
     },
-    recentEvents: globalWebhookEngine
-      .getAuditLog()
-      .filter((item) => item.provider === 'PLUGGY_OPEN_FINANCE'),
   });
 }
 
@@ -38,18 +36,40 @@ export async function POST(request: Request): Promise<NextResponse> {
     const incomingSecret = request.headers
       .get('x-pluggy-webhook-secret')
       ?.trim();
-    const isInternalTest =
+    const wantsSimulation =
       request.headers.get('x-nexo-webhook-simulation') === 'true';
 
-    if (expectedSecret && !isInternalTest && incomingSecret !== expectedSecret) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            'Assinatura do Webhook Pluggy inválida (x-pluggy-webhook-secret).',
-        },
-        { status: 401 },
-      );
+    // A simulação do painel só vale para usuário autenticado.
+    let isInternalTest = false;
+    if (wantsSimulation) {
+      const auth = await authenticateRequest(request);
+      if (!auth.ok) {
+        return NextResponse.json(
+          { ok: false, error: auth.error },
+          { status: auth.status },
+        );
+      }
+      isInternalTest = true;
+    }
+
+    // Evento real exige o segredo configurado; sem ele, a rota recusa.
+    if (!isInternalTest) {
+      if (!expectedSecret) {
+        return NextResponse.json(
+          { ok: false, error: 'Webhook Pluggy sem segredo configurado no servidor.' },
+          { status: 503 },
+        );
+      }
+      if (incomingSecret !== expectedSecret) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'Assinatura do Webhook Pluggy inválida (x-pluggy-webhook-secret).',
+          },
+          { status: 401 },
+        );
+      }
     }
 
     const rawBody: unknown = await request.json();

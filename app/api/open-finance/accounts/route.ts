@@ -10,6 +10,7 @@
 
 import { NextResponse } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
+import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 
 export interface PluggyRealAccountDto {
   readonly pluggyAccountId: string;
@@ -44,6 +45,11 @@ async function getPluggyApiKey(): Promise<string | null> {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const auth = await authenticateRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
+  }
+
   const url = new URL(request.url);
   const itemId = url.searchParams.get('itemId')?.trim() ?? '';
   if (!itemId) {
