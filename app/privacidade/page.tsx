@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { NEXO_CONTACT_EMAIL, NEXO_RESPONSIBLE_LINE } from '@/core/constants/contact';
 import { LegalPage, MailLink } from '@/presentation/view/legal/legal-page';
 
 export const metadata: Metadata = {
@@ -14,8 +15,8 @@ export default function PrivacidadePage() {
       updatedAt="7 de dezembro de 2026"
       intro={
         <>
-          O Nexo Finance é um software de gestão financeira da Exímia Tech, que é a controladora dos dados tratados no
-          Nexo. Os dados da conta de pagamento e das operações PIX também são tratados pelo{' '}
+          O Nexo Finance é um software de gestão financeira da marca Exímia Tech. O controlador dos dados tratados no
+          Nexo é {NEXO_RESPONSIBLE_LINE}, que também responde como encarregado (contato abaixo). Os dados da conta de pagamento e das operações PIX também são tratados pelo{' '}
           <strong className="text-foreground">Asaas</strong>, instituição de pagamento parceira que executa e liquida as
           operações, conforme a política de privacidade dele.
         </>
@@ -92,7 +93,7 @@ export default function PrivacidadePage() {
             <p>
               Você pode confirmar o tratamento, acessar, corrigir, exportar seus dados (Configurações, Portabilidade LGPD),
               revogar consentimentos de Open Finance e pedir a exclusão. Contato do encarregado:{' '}
-              <MailLink to="privacidade@eximiatech.com.br" />.
+              <MailLink to={NEXO_CONTACT_EMAIL} />.
             </p>
           ),
         },

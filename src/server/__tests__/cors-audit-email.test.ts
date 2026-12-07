@@ -13,11 +13,14 @@ import {
   type AuditEntry,
 } from '@/server/audit/audit-log';
 import {
+  DEFAULT_FROM,
   type EmailClient,
   type EmailLogEntry,
+  defaultEmailDeps,
   maskEmail,
   sendTransactionalEmail,
 } from '@/server/email/email-service';
+import { NEXO_CONTACT_EMAIL } from '@/core/constants/contact';
 import {
   escapeHtml,
   maskTail,
@@ -185,6 +188,19 @@ describe('envio de e-mail com email_logs', () => {
     );
     expect(status).toBe('failed');
     expect(logs[0]?.error).toBe('timeout');
+  });
+
+  it('sai do endereço sem caixa e manda as respostas para o contato único', async () => {
+    const deps = defaultEmailDeps({});
+    expect(DEFAULT_FROM).toContain('nao-responda@eximiatech.com.br');
+    expect(deps.from).toBe(DEFAULT_FROM);
+    expect(deps.replyTo).toBe(NEXO_CONTACT_EMAIL);
+    const send = vi.fn<EmailClient['send']>().mockResolvedValue({ id: 're_2', error: null });
+    await sendTransactionalEmail(
+      { kind: 'security_alert', to: 'a@b.com', uid: 'u1', correlationId: null, email: rendered },
+      { client: { send }, from: deps.from, replyTo: deps.replyTo, logSink: async () => undefined, now: fixedNow },
+    );
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ replyTo: NEXO_CONTACT_EMAIL }));
   });
 
   it('mascara e-mail curto sem quebrar', () => {

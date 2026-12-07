@@ -1,8 +1,8 @@
 /**
  * Envio de e-mail transacional via Resend, com registro em `email_logs`.
  *
- * - Remetente único: `atendimento@eximiatech.com.br` (pode ser trocado por
- *   `NEXO_EMAIL_FROM`).
+ * - Remetente `nao-responda@eximiatech.com.br` (só envia; pode ser trocado por
+ *   `NEXO_EMAIL_FROM`). Respostas vão para o contato único (`NEXO_CONTACT_EMAIL`).
  * - Sem `RESEND_API_KEY`, nada é enviado: o registro fica como `skipped`.
  * - O log guarda tipo, status, ID do Resend e o destinatário mascarado. Nunca o
  *   corpo do e-mail.
@@ -12,8 +12,9 @@
 import { Resend } from 'resend';
 import { getAdminFirestore } from '@/server/firebase/admin';
 import type { RenderedEmail } from '@/server/email/email-templates';
+import { NEXO_CONTACT_EMAIL, NEXO_NO_REPLY_SENDER } from '@/core/constants/contact';
 
-export const DEFAULT_FROM = 'Nexo Finance <atendimento@eximiatech.com.br>';
+export const DEFAULT_FROM = NEXO_NO_REPLY_SENDER;
 
 export type EmailKind = 'pix_receipt_sent' | 'pix_receipt_received' | 'security_alert';
 export type EmailStatus = 'sent' | 'skipped' | 'failed';
@@ -34,6 +35,7 @@ export interface EmailClient {
   send(message: {
     from: string;
     to: string;
+    replyTo?: string;
     subject: string;
     html: string;
     text: string;
@@ -53,6 +55,8 @@ export interface SendEmailInput {
 export interface EmailServiceDeps {
   readonly client: EmailClient | null;
   readonly from: string;
+  /** Para onde vão as respostas do destinatário. */
+  readonly replyTo?: string;
   readonly logSink: EmailLogSink;
   readonly now?: () => Date;
 }
@@ -87,6 +91,7 @@ export async function sendTransactionalEmail(
       const result = await deps.client.send({
         from: deps.from,
         to: input.to,
+        ...(deps.replyTo ? { replyTo: deps.replyTo } : {}),
         subject: input.email.subject,
         html: input.email.html,
         text: input.email.text,
@@ -140,6 +145,7 @@ export function defaultEmailDeps(
   return {
     client: apiKey ? createResendClient(apiKey) : null,
     from: env.NEXO_EMAIL_FROM?.trim() || DEFAULT_FROM,
+    replyTo: NEXO_CONTACT_EMAIL,
     logSink: firestoreLogSink,
   };
 }

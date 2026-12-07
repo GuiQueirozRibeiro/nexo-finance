@@ -6,6 +6,8 @@
  * inteira: só os 4 últimos caracteres.
  */
 
+import { NEXO_CONTACT_EMAIL, NEXO_RESPONSIBLE } from '@/core/constants/contact';
+
 export interface RenderedEmail {
   readonly subject: string;
   readonly html: string;
@@ -54,7 +56,7 @@ function layout(title: string, rows: readonly (readonly [string, string])[], not
 <div style="padding:24px"><h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(title)}</h1>
 <table style="width:100%;border-collapse:collapse;font-size:14px">${body}</table>
 <p style="font-size:13px;color:#666;margin-top:20px">${escapeHtml(note)}</p></div>
-<div style="padding:16px 24px;font-size:12px;color:#999;border-top:1px solid #eee">Nexo Finance, um produto Eximia Tech. Este e-mail é automático. Atendimento: atendimento@eximiatech.com.br</div>
+<div style="padding:16px 24px;font-size:12px;color:#999;border-top:1px solid #eee">Nexo Finance, da ${escapeHtml(NEXO_RESPONSIBLE.brand)}. E-mail automático: para falar com a gente, responda esta mensagem ou escreva para ${escapeHtml(NEXO_CONTACT_EMAIL)}.</div>
 </div></body></html>`;
 }
 

@@ -55,6 +55,7 @@ import {
   createFinanceViewModel,
 } from '@/presentation/viewmodel/finance.viewmodel';
 import type { AssistantPixAction } from '@/data/datasources/assistant-chat.datasource';
+import { NEXO_CONTACT_EMAIL } from '@/core/constants/contact';
 import { CurrencyInput } from '../components/currency-input';
 import { AssistantPanel } from './assistant-panel';
 import { PreferencesPanel } from './preferences-panel';
@@ -794,7 +795,7 @@ NEWFILEVERSION:100
     const body = encodeURIComponent(
       `Olá,\n\nQuero encerrar minha conta Nexo.\nE-mail da conta: ${authUser?.email ?? ''}\nIdentificador: ${authUser?.uid ?? ''}\n`,
     );
-    window.location.href = `mailto:atendimento@eximiatech.com.br?subject=${subject}&body=${body}`;
+    window.location.href = `mailto:${NEXO_CONTACT_EMAIL}?subject=${subject}&body=${body}`;
   };
 
   const handleSaveProfileName = async (e: FormEvent) => {

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { NEXO_CONTACT_EMAIL, NEXO_RESPONSIBLE_LINE } from '@/core/constants/contact';
 import { LegalPage, MailLink } from '@/presentation/view/legal/legal-page';
 
 export const metadata: Metadata = {
@@ -15,17 +16,19 @@ export default function TermosPage() {
       intro={
         <>
           <strong className="text-foreground">O Nexo não é banco nem instituição de pagamento.</strong> O Nexo Finance é um
-          software de gestão financeira desenvolvido pela Exímia Tech. A conta de pagamento, a guarda do saldo e a
-          liquidação de PIX e boletos são feitas pelo <strong className="text-foreground">Asaas</strong>, instituição de
-          pagamento parceira, sob as regras do Banco Central aplicáveis a ela. O Nexo não está autorizado pelo Banco
-          Central a funcionar como instituição de pagamento e não guarda dinheiro de clientes.
+          software de gestão financeira desenvolvido sob a marca Exímia Tech por {NEXO_RESPONSIBLE_LINE}. A conta de
+          pagamento, a guarda do saldo e a liquidação de PIX e boletos são feitas pelo{' '}
+          <strong className="text-foreground">Asaas</strong>, instituição de pagamento autorizada pelo Banco Central
+          (código bancário 461). O Nexo não está autorizado pelo Banco Central a funcionar como instituição de
+          pagamento e não guarda dinheiro de clientes.
         </>
       }
       sections={[
         {
-          title: 'O que é o Nexo',
+          title: 'O que é o Nexo e quem é o responsável',
           body: (
             <p>
+              Responsável pelo Nexo: {NEXO_RESPONSIBLE_LINE}, que atua com a marca Exímia Tech.{' '}
               O Nexo reúne em um só lugar suas contas, extratos, cartões, assinaturas e centros de custo, e dá acesso às
               operações da conta mantida no parceiro de pagamento. O portal web, o aplicativo e o console corporativo
               usam o mesmo servidor e as mesmas regras de segurança.
@@ -37,10 +40,10 @@ export default function TermosPage() {
           body: (
             <ul className="space-y-2 list-disc list-inside">
               <li>
-                <strong className="text-foreground">Asaas:</strong> abertura e manutenção da conta de pagamento, saldo,
-                envio e recebimento de PIX, cobranças e pagamento de boletos. O comprovante oficial de cada operação é
-                emitido pelo Asaas. Você pode consultar a situação de qualquer instituição no site do Banco Central
-                (bcb.gov.br).
+                <strong className="text-foreground">Asaas</strong> (instituição de pagamento autorizada pelo Banco Central,
+                código bancário 461): abertura e manutenção da conta de pagamento, saldo, envio e recebimento de PIX,
+                cobranças e pagamento de boletos. O comprovante oficial de cada operação é emitido pelo Asaas. A situação
+                de qualquer instituição pode ser consultada no site do Banco Central (bcb.gov.br).
               </li>
               <li>
                 <strong className="text-foreground">Pluggy:</strong> conexão Open Finance com outros bancos, somente com o
@@ -113,7 +116,9 @@ export default function TermosPage() {
           title: 'Atendimento',
           body: (
             <p>
-              Dúvidas, contestação de operações e pedidos: <MailLink to="suporte@eximiatech.com.br" />.
+              Dúvidas, contestação de operações e pedidos: <MailLink to={NEXO_CONTACT_EMAIL} />. Os e-mails
+              automáticos do Nexo saem de um endereço que não recebe mensagens; para responder, use este contato ou
+              responda o próprio e-mail, que chega aqui.
             </p>
           ),
         },
