@@ -1,6 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
+import { CONSOLE_ROLE_RESOLVER } from '../config/console-role-resolver';
 import { FIREBASE_WEB_CONFIG } from '../config/firebase-config';
 import { type NexoRole, type NexoSession, ROLE_LABELS, isNexoRole } from '../models/rbac';
+
+export const NO_CONSOLE_ROLE_MESSAGE = 'Conta sem permissão para o console.';
 import { AuditTrailService } from './audit-trail.service';
 
 const DEMO_STORAGE_KEY = 'nexo.console.demo-session';
@@ -11,21 +14,21 @@ interface FirebaseUserLike {
   readonly email: string | null;
   readonly displayName: string | null;
   getIdToken(forceRefresh?: boolean): Promise<string>;
-  getIdTokenResult(): Promise<{ claims: Record<string, unknown> }>;
 }
 
 /**
  * Sessão do console com Signals.
  *
  * - Firebase Auth real (mesmo projeto do portal e do app), carregado sob demanda
- *   para não pesar no bundle inicial. O papel vem da custom claim `role`;
- *   sem claim, a conta entra como `operador_tesouraria`.
+ *   para não pesar no bundle inicial. O papel vem do BFF (`NEXO_ADMIN_UIDS` e
+ *   `NEXO_TRANSFER_ALLOWED_UIDS`); sem papel, a sessão é recusada.
  * - Modo Demonstração: escolhe um papel RBAC, sem token e sem chamar o BFF.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly audit = inject(AuditTrailService);
   private readonly firebaseConfig = inject(FIREBASE_WEB_CONFIG);
+  private readonly resolveRole = inject(CONSOLE_ROLE_RESOLVER);
 
   private readonly _session = signal<NexoSession | null>(restoreDemoSession());
   private firebaseUser: FirebaseUserLike | null = null;
@@ -72,25 +75,39 @@ export class AuthService {
     const app = getApps().find((a) => a.name === 'nexo-console') ??
       initializeApp(this.firebaseConfig, 'nexo-console');
     const auth = authModule.getAuth(app);
+    let user: FirebaseUserLike;
     try {
-      const credential = await authModule.signInWithEmailAndPassword(auth, email, password);
-      return await this.adoptFirebaseUser(credential.user);
+      user = (await authModule.signInWithEmailAndPassword(auth, email, password)).user;
     } catch {
       this.audit.recordSecurity('session.firebase.failed', 'refused');
       // Mensagem única: não revela se o e-mail existe.
       throw new Error('E-mail ou senha inválidos.');
     }
+    try {
+      return await this.adoptFirebaseUser(user);
+    } catch (error) {
+      await authModule.signOut(auth);
+      throw error;
+    }
   }
 
-  /** Usado pelo login e pelos testes. */
+  /**
+   * Usado pelo login e pelos testes. Falha fechada: sem papel confirmado pelo
+   * BFF, nenhuma sessão é aberta.
+   */
   async adoptFirebaseUser(user: FirebaseUserLike): Promise<NexoSession> {
-    const token = await user.getIdTokenResult();
-    const claimRole = token.claims['role'];
+    const role = await this.resolveRole(await user.getIdToken());
+    if (!role) {
+      this.firebaseUser = null;
+      this._session.set(null);
+      this.audit.recordSecurity('session.firebase.no-role', 'refused');
+      throw new Error(NO_CONSOLE_ROLE_MESSAGE);
+    }
     const session: NexoSession = {
       uid: user.uid,
       displayName: user.displayName ?? user.email ?? 'Usuário Nexo',
       email: user.email,
-      role: isNexoRole(claimRole) ? claimRole : 'operador_tesouraria',
+      role,
       source: 'firebase',
       startedAtIso: new Date().toISOString(),
     };

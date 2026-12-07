@@ -4,7 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { PixKeyValidator } from '@nexo/domain/entities/pix-operation.entity';
 import { DEMO_STATEMENT } from '../data/demo-fixtures';
-import { AuthService } from './auth.service';
+import { CONSOLE_ROLE_RESOLVER } from '../config/console-role-resolver';
+import type { NexoRole } from '../models/rbac';
+import { AuthService, NO_CONSOLE_ROLE_MESSAGE } from './auth.service';
 import { BankingApiService } from './banking-api.service';
 import { FinanceStoreService } from './finance-store.service';
 import { RiskMonitorService } from './risk-monitor.service';
@@ -17,18 +19,31 @@ describe('núcleo compartilhado com o Next (@nexo/domain)', () => {
 });
 
 describe('serviços do console', () => {
+  let serverRole: NexoRole | null = null;
   beforeEach(() => {
     sessionStorage.clear();
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    serverRole = null;
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: CONSOLE_ROLE_RESOLVER, useValue: async (token: string) => (token === 't' ? serverRole : null) },
+      ],
+    });
   });
 
-  it('AuthService: papel vem da claim e cai em operador sem claim', async () => {
+  it('AuthService: papel vem do BFF e conta sem papel é recusada', async () => {
     const auth = TestBed.inject(AuthService);
-    const base = { uid: 'x', email: 'x@y.com', displayName: null, getIdToken: async () => 't' };
-    await auth.adoptFirebaseUser({ ...base, getIdTokenResult: async () => ({ claims: { role: 'analista_risco' } }) });
-    expect(auth.role()).toBe('analista_risco');
-    await auth.adoptFirebaseUser({ ...base, getIdTokenResult: async () => ({ claims: { role: 'root' } }) });
-    expect(auth.role()).toBe('operador_tesouraria');
+    const user = { uid: 'x', email: 'x@y.com', displayName: null, getIdToken: async () => 't' };
+
+    serverRole = 'admin_banco';
+    await auth.adoptFirebaseUser(user);
+    expect(auth.role()).toBe('admin_banco');
+
+    serverRole = null;
+    await expect(auth.adoptFirebaseUser(user)).rejects.toThrow(NO_CONSOLE_ROLE_MESSAGE);
+    expect(auth.isAuthenticated()).toBe(false);
+    expect(await auth.getIdToken()).toBeNull();
   });
 
   it('AuthService: demonstração não tem token e sobrevive ao recarregar', async () => {

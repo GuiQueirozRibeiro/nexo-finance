@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { NEXO_API_CONFIG } from '../config/api-config.token';
+import { CONSOLE_ROLE_RESOLVER } from '../config/console-role-resolver';
 import { AuditTrailService } from '../services/audit-trail.service';
 import { AuthService } from '../services/auth.service';
 import { FINANCIAL_OPERATION } from '../services/banking-api.service';
@@ -29,6 +30,7 @@ describe('interceptors HTTP', () => {
         ),
         provideHttpClientTesting(),
         { provide: NEXO_API_CONFIG, useValue: { bffBaseUrl: BFF, mode: 'production', trustedOrigins: [BFF] } },
+        { provide: CONSOLE_ROLE_RESOLVER, useValue: async () => 'admin_banco' },
       ],
     });
     http = TestBed.inject(HttpClient);
@@ -39,7 +41,6 @@ describe('interceptors HTTP', () => {
       email: 'u1@nexo.com',
       displayName: null,
       getIdToken: async () => 'token-firebase',
-      getIdTokenResult: async () => ({ claims: { role: 'admin_banco' } }),
     });
   });
 
