@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const context = readRequestContext(request);
     const uid = auth.user.uid;
     after(async () => {
-      await notifyUsers([uid], PUSH_TEMPLATES.newDevice(input.value.deviceName), {
+      await notifyUsers([uid], PUSH_TEMPLATES.newDevice(input.value.platform), {
         exceptToken: input.value.expoPushToken,
       });
       await recordAudit({

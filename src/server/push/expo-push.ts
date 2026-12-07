@@ -150,9 +150,10 @@ export const PUSH_TEMPLATES = {
     body: 'Seu limite PIX vai subir em 24 horas. Se não foi você, reduza o limite agora no app.',
     data: { kind: 'SECURITY' },
   }),
-  newDevice: (deviceName: string): PushNotification => ({
+  /** Só a plataforma validada entra no texto: o nome enviado pelo app não. */
+  newDevice: (platform: 'ios' | 'android'): PushNotification => ({
     title: 'Novo aparelho na sua conta',
-    body: `${deviceName} passou a receber alertas da sua conta. Se não foi você, troque sua senha.`,
+    body: `Um ${platform === 'ios' ? 'iPhone' : 'celular Android'} passou a receber alertas da sua conta. Se não foi você, troque sua senha.`,
     data: { kind: 'SECURITY' },
   }),
 } as const;

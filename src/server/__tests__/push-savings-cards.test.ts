@@ -4,6 +4,7 @@ import {
   MemoryDeviceRegistry,
   deviceIdForToken,
   parseDeviceRegistration,
+  sanitizeDeviceName,
 } from '@/server/push/device-registry';
 import {
   PUSH_TEMPLATES,
@@ -79,6 +80,26 @@ describe('cadastro de aparelhos', () => {
     expect(deviceIdForToken(TOKEN_A)).toHaveLength(40);
   });
 
+  it('limpa o nome do aparelho e não o usa no alerta', () => {
+    expect(sanitizeDeviceName('iPhone de João', 'ios')).toBe('iPhone de João');
+    expect(sanitizeDeviceName('Ligue 0800! https://golpe.com <b>', 'ios')).toBe('Ligue 0800 https golpe.com b');
+    expect(sanitizeDeviceName('\u0000\n', 'android')).toBe('Android');
+    expect(sanitizeDeviceName(undefined, 'ios')).toBe('iPhone');
+    expect(PUSH_TEMPLATES.newDevice('android').body).toContain('celular Android');
+  });
+
+  it('um token pertence a uma conta só', async () => {
+    const registry = new MemoryDeviceRegistry();
+    const device = { expoPushToken: TOKEN_A, platform: 'ios' as const, deviceName: 'iPhone' };
+    await registry.register('u1', device);
+    expect(await registry.register('u2', device)).toBe(true);
+    expect(await registry.list('u1')).toHaveLength(0);
+    expect(await registry.list('u2')).toHaveLength(1);
+    // A conta anterior não consegue tirar o aparelho do dono atual.
+    await registry.unregister('u1', TOKEN_A);
+    expect(await registry.list('u2')).toHaveLength(1);
+  });
+
   it('marca aparelho novo só na primeira vez', async () => {
     const registry = new MemoryDeviceRegistry();
     const device = { expoPushToken: TOKEN_A, platform: 'ios' as const, deviceName: 'iPhone' };
@@ -102,7 +123,7 @@ describe('notifyUsers', () => {
     expect(await registry.list('u2')).toHaveLength(0);
 
     send.mockClear();
-    await notifyUsers(['u1'], PUSH_TEMPLATES.newDevice('A'), { registry, send, exceptToken: TOKEN_A });
+    await notifyUsers(['u1'], PUSH_TEMPLATES.newDevice('ios'), { registry, send, exceptToken: TOKEN_A });
     expect(send).not.toHaveBeenCalled();
   });
 
