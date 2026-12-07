@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
@@ -12,7 +12,6 @@ import { BrlCurrencyPipe } from '../../shared/pipes/brl-currency.pipe';
 @Component({
   selector: 'nexo-extrato-detail-page',
   imports: [RouterLink, DatePipe, MatCardModule, MatButtonModule, MatIconModule, BrlCurrencyPipe],
-  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './extrato-detail-page.html',
   styleUrl: './extrato-detail-page.css',
 })
