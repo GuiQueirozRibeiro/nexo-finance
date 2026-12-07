@@ -1,0 +1,33 @@
+/* Tokens do Nexo compartilhados pelos componentes do console. */
+:root {
+  --nexo-black: #09090b;
+  --nexo-surface: #121215;
+  --nexo-border: #242429;
+  --nexo-muted: #8e8e93;
+  --nexo-white: #fafafa;
+  --nexo-orange: #ff5500;
+  --nexo-risk-low: #22c55e;
+  --nexo-risk-medium: #f59e0b;
+  --nexo-risk-high: #ef4444;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Destaque aplicado pela diretiva [nexoRiskHighlight]. */
+.nexo-risk {
+  border-left: 3px solid transparent;
+  transition: background-color 150ms ease;
+}
+.nexo-risk--low {
+  border-left-color: var(--nexo-risk-low);
+}
+.nexo-risk--medium {
+  border-left-color: var(--nexo-risk-medium);
+  background-color: rgb(245 158 11 / 8%);
+}
+.nexo-risk--high {
+  border-left-color: var(--nexo-risk-high);
+  background-color: rgb(239 68 68 / 10%);
+}

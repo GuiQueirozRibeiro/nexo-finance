@@ -1,0 +1,56 @@
+// Tema corporativo do Nexo Finance para Angular Material 3.
+// Identidade: preto, branco e laranja #FF5500 (mesmas cores do portal Next).
+// A paleta laranja foi gerada por `ng generate @angular/material:theme-color`.
+@use '@angular/material' as mat;
+@use './styles/theme-colors' as nexo;
+
+html {
+  height: 100%;
+  color-scheme: dark;
+
+  @include mat.theme(
+    (
+      color: (
+        primary: nexo.$primary-palette,
+        tertiary: nexo.$tertiary-palette,
+      ),
+      typography: Inter,
+      density: 0,
+    )
+  );
+
+  // Superfícies pretas iguais às do portal web.
+  @include mat.theme-overrides(
+    (
+      surface: #09090b,
+      surface-container: #121215,
+      surface-container-low: #0f0f12,
+      surface-container-high: #18181c,
+      surface-container-highest: #1e1e23,
+      outline-variant: #242429,
+      primary: #ff5500,
+      on-primary: #ffffff,
+    )
+  );
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+
+  @include mat.theme-overrides(
+    (
+      surface: #fafafa,
+      surface-container: #ffffff,
+      primary: #ff5500,
+      on-primary: #ffffff,
+    )
+  );
+}
+
+body {
+  background-color: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+  margin: 0;
+  height: 100%;
+}

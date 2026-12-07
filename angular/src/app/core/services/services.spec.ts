@@ -1,0 +1,71 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
+import { PixKeyValidator } from '@nexo/domain/entities/pix-operation.entity';
+import { DEMO_STATEMENT } from '../data/demo-fixtures';
+import { AuthService } from './auth.service';
+import { BankingApiService } from './banking-api.service';
+import { FinanceStoreService } from './finance-store.service';
+import { RiskMonitorService } from './risk-monitor.service';
+
+describe('núcleo compartilhado com o Next (@nexo/domain)', () => {
+  it('reaproveita o PixKeyValidator do domínio', () => {
+    expect(PixKeyValidator.validate('EMAIL', 'Contato@Nexo.com').isRight()).toBe(true);
+    expect(PixKeyValidator.validate('CPF', '123').isLeft()).toBe(true);
+  });
+});
+
+describe('serviços do console', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  });
+
+  it('AuthService: papel vem da claim e cai em operador sem claim', async () => {
+    const auth = TestBed.inject(AuthService);
+    const base = { uid: 'x', email: 'x@y.com', displayName: null, getIdToken: async () => 't' };
+    await auth.adoptFirebaseUser({ ...base, getIdTokenResult: async () => ({ claims: { role: 'analista_risco' } }) });
+    expect(auth.role()).toBe('analista_risco');
+    await auth.adoptFirebaseUser({ ...base, getIdTokenResult: async () => ({ claims: { role: 'root' } }) });
+    expect(auth.role()).toBe('operador_tesouraria');
+  });
+
+  it('AuthService: demonstração não tem token e sobrevive ao recarregar', async () => {
+    const auth = TestBed.inject(AuthService);
+    auth.startDemo('admin_banco');
+    expect(await auth.getIdToken()).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem('nexo.console.demo-session')!).role).toBe('admin_banco');
+  });
+
+  it('BankingApiService em demonstração não chama o BFF', async () => {
+    TestBed.inject(AuthService).startDemo('operador_tesouraria');
+    const api = TestBed.inject(BankingApiService);
+    const result = await firstValueFrom(api.createPixTransfer({ amount: 10, pixKey: 'a@b.com', pixKeyType: 'EMAIL', description: 'x' }));
+    expect(result.provider).toBe('DEMO');
+  });
+
+  it('RiskMonitorService sinaliza madrugada, valor alto e contraparte nova', () => {
+    const risk = TestBed.inject(RiskMonitorService);
+    const created = risk.evaluate(DEMO_STATEMENT.transactions, {
+      perTransferLimitBrl: 5_000,
+      knownCounterparts: new Set(['fornecedor beta', 'energia distribuidora']),
+    });
+    const suspicious = created.find((a) => a.transactionId === 'demo-tx-4');
+    expect(suspicious?.level).toBe('high');
+    expect(risk.decide(suspicious!.id, 'blocked')).toBe(true);
+    expect(risk.decide(suspicious!.id, 'approved')).toBe(false);
+  });
+
+  it('FinanceStoreService calcula KPIs com computed()', async () => {
+    TestBed.inject(AuthService).startDemo('admin_banco');
+    const store = TestBed.inject(FinanceStoreService);
+    store.load();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.state()).toBe('ready');
+    expect(store.totalBalance()).toBeCloseTo(173_250.37);
+    expect(store.dailyRemaining()).toBe(16_520);
+    store.registerOutflow(520);
+    expect(store.dailyRemaining()).toBe(16_000);
+  });
+});
