@@ -1,0 +1,9 @@
+.page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { margin: 0 0 16px; }
+.notice { padding: 10px 14px; border-radius: 8px; background: var(--mat-sys-surface-container-high); font-size: 0.85rem; }
+.queue { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.item__head { display: flex; justify-content: space-between; gap: 8px; }
+.amount { font-size: 1.3rem; font-weight: 600; margin: 8px 0; }
+ul { margin: 0 0 8px; padding-left: 18px; }
+.muted { color: var(--nexo-muted); }
+.danger { --mat-button-filled-container-color: var(--nexo-risk-high); }

@@ -1,0 +1,26 @@
+<h1>Extrato</h1>
+
+<mat-card appearance="outlined">
+  <mat-card-content>
+    <div class="filters">
+      <mat-form-field appearance="outline" class="search">
+        <mat-label>Buscar por descrição, contraparte ou categoria</mat-label>
+        <mat-icon matPrefix>search</mat-icon>
+        <input matInput [formControl]="search" autocomplete="off" data-testid="search" />
+      </mat-form-field>
+
+      <mat-button-toggle-group [formControl]="typeFilter" aria-label="Filtrar por tipo">
+        <mat-button-toggle value="ALL">Todos</mat-button-toggle>
+        <mat-button-toggle value="INCOME">Entradas</mat-button-toggle>
+        <mat-button-toggle value="EXPENSE">Despesas</mat-button-toggle>
+        <mat-button-toggle value="PIX_TRANSFER">PIX</mat-button-toggle>
+      </mat-button-toggle-group>
+    </div>
+
+    @if (store.state() === 'loading') {
+      <mat-progress-bar mode="indeterminate" aria-label="Carregando extrato" />
+    }
+    <p class="count" aria-live="polite">{{ results().length }} transações</p>
+    <nexo-transaction-table [transactions]="results()" (selected)="open($event)" />
+  </mat-card-content>
+</mat-card>

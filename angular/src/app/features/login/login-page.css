@@ -1,0 +1,15 @@
+.login { min-height: 100vh; display: grid; place-items: center; gap: 24px; padding: 24px; align-content: center; }
+.login__intro { text-align: center; }
+.login__intro h1 { font-size: 2.2rem; margin: 0; letter-spacing: -0.03em; }
+.login__intro span { color: var(--nexo-orange); }
+.login__intro p { color: var(--nexo-muted); }
+.login__card { width: min(440px, 100%); }
+form { display: flex; flex-direction: column; gap: 4px; }
+h2 { font-size: 1rem; margin: 16px 0 8px; }
+.hint { color: var(--nexo-muted); font-size: 0.8rem; }
+.notice { padding: 8px 12px; border-radius: 8px; background: var(--mat-sys-surface-container-high); }
+.error { color: var(--nexo-risk-high); margin: 0 0 8px; }
+.roles { display: grid; gap: 8px; }
+.role { height: auto; padding: 10px 16px; text-align: left; }
+.role strong, .role small { display: block; }
+.role small { color: var(--nexo-muted); font-weight: 400; }

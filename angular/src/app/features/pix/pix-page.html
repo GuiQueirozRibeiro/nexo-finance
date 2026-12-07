@@ -1,0 +1,95 @@
+<h1>Transferência PIX</h1>
+
+<div class="layout">
+  <mat-card appearance="outlined">
+    <mat-card-content>
+      @if (receipt(); as r) {
+        <section class="receipt" role="status" data-testid="pix-receipt">
+          <mat-icon class="receipt__icon">check_circle</mat-icon>
+          <h2>PIX enviado</h2>
+          <p>Identificador: <code>{{ r.transferId }}</code></p>
+          <p>Situação: {{ r.status }} · Origem: {{ r.provider === 'DEMO' ? 'demonstração' : 'Asaas' }}</p>
+          @if (r.receiptUrl) {
+            <a mat-button [href]="r.receiptUrl" target="_blank" rel="noopener noreferrer">Abrir comprovante do banco</a>
+          }
+          <button mat-flat-button type="button" (click)="newTransfer()">Nova transferência</button>
+        </section>
+      } @else {
+        <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <mat-form-field appearance="outline">
+            <mat-label>Tipo de chave</mat-label>
+            <mat-select formControlName="pixKeyType">
+              @for (type of keyTypes; track type.value) {
+                <mat-option [value]="type.value">{{ type.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Chave PIX</mat-label>
+            <input matInput formControlName="pixKey" [placeholder]="keyPlaceholder()" autocomplete="off" />
+            @if (form.controls.pixKey.hasError('required')) {
+              <mat-error>Informe a chave PIX de destino.</mat-error>
+            } @else if (form.controls.pixKey.getError('pixKey'); as message) {
+              <mat-error data-testid="pix-key-error">{{ message }}</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Valor (R$)</mat-label>
+            <input matInput type="number" min="0.01" step="0.01" formControlName="amount" inputmode="decimal" />
+            @if (amountStatus() === 'PENDING') {
+              <mat-hint>Verificando limite disponível...</mat-hint>
+            }
+            @if (form.controls.amount.getError('amount'); as message) {
+              <mat-error>{{ message }}</mat-error>
+            } @else if (form.controls.amount.getError('perTransferLimit'); as max) {
+              <mat-error data-testid="limit-error">Acima do limite por operação ({{ max | brlCurrency }}).</mat-error>
+            } @else if (form.controls.amount.getError('dailyLimit'); as remaining) {
+              <mat-error data-testid="limit-error">Acima do que resta hoje ({{ remaining | brlCurrency }}).</mat-error>
+            } @else if (form.controls.amount.hasError('limitUnavailable')) {
+              <mat-error>Limite indisponível agora. Por segurança, a saída fica bloqueada.</mat-error>
+            } @else if (form.controls.amount.hasError('required')) {
+              <mat-error>Informe o valor.</mat-error>
+            }
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Descrição (opcional)</mat-label>
+            <input matInput formControlName="description" maxlength="140" />
+            <mat-hint align="end">{{ form.controls.description.value.length }}/140</mat-hint>
+          </mat-form-field>
+
+          @if (sendError(); as message) {
+            <p class="error" role="alert" data-testid="pix-error">{{ message }}</p>
+          }
+
+          <button mat-flat-button type="submit" [disabled]="form.invalid || form.pending || sending()">
+            {{ sending() ? 'Enviando...' : 'Revisar e enviar' }}
+          </button>
+        </form>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <aside>
+    <mat-card appearance="outlined">
+      <mat-card-header><mat-card-title>Proteções desta tela</mat-card-title></mat-card-header>
+      <mat-card-content>
+        <ul>
+          <li>Chave validada pelo mesmo <code>PixKeyValidator</code> do portal.</li>
+          <li>Limite consultado no servidor antes de liberar o envio.</li>
+          <li>Confirmação obrigatória e <code>X-Idempotency-Key</code> contra envio duplicado.</li>
+          <li>Sair com o formulário preenchido pede confirmação.</li>
+        </ul>
+        @if (limits(); as l) {
+          <p>Por operação: <strong>{{ l.perTransferBrl | brlCurrency }}</strong></p>
+          <p>Usado hoje: <strong>{{ l.spentTodayBrl | brlCurrency }}</strong> de {{ l.dailyBrl | brlCurrency }}</p>
+        }
+        @if (form.controls.pixKey.valid && form.controls.pixKey.value) {
+          <p>Destino: {{ form.controls.pixKey.value | maskPixKey: form.controls.pixKeyType.value }}</p>
+        }
+      </mat-card-content>
+    </mat-card>
+  </aside>
+</div>

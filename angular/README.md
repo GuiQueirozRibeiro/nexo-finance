@@ -25,7 +25,21 @@ npm run build      # dist/nexo-console/browser
   `BankingApiService`, `RiskMonitorService` (RxJS), `FinanceStoreService` (Signals).
 - `src/app/core/guards`: `authGuard`, `roleGuard` (CanMatch), `unsavedChangesGuard`.
 - `src/app/core/interceptors`: idempotência, correlação e auditoria, erros de segurança, token.
-- `src/app/shared`: pipes de máscara e moeda, diretiva `[nexoRiskHighlight]`, `KpiCard`, `RiskBadge`, `ConfirmActionDialog`.
+- `src/app/shared`: pipes de máscara e moeda, diretiva `[nexoRiskHighlight]`, `KpiCard`, `RiskBadge`, `ConfirmActionDialog`, `TransactionTable`.
+- `src/app/features`: uma pasta por tela, com `.ts`, `.html`, `.css` e `.spec.ts`.
+- `src/app/testing`: helpers de teste (fora do build da aplicação).
+
+## Rotas
+
+| Rota | Proteção | Conteúdo |
+|---|---|---|
+| `/login` | `guestGuard` | Login Firebase (papel validado no BFF) e Modo Demonstração |
+| `/dashboard` | `authGuard` | KPIs, limites, alertas, status do sistema (admin) |
+| `/pix` | `authGuard`, `unsavedChangesGuard` | Transferência com validação de domínio, limite no BFF e idempotência |
+| `/extrato`, `/extrato/:id` | `authGuard` | Busca reativa e comprovante |
+| `/antifraude` | `roleGuard` (admin_banco, analista_risco) | Fila de risco com aprovar e bloquear |
+| `/auditoria` | `authGuard` | Trilha com `X-Correlation-Id` |
+| `/arquitetura-angular` | `authGuard` | Mapa dos 16 itens da rubrica |
 
 ## Deploy (Vercel)
 

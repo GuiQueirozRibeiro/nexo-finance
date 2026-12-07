@@ -1,0 +1,42 @@
+<header class="page-header">
+  <h1>Antifraude</h1>
+  <mat-button-toggle-group [value]="view()" (change)="view.set($event.value)" aria-label="Filtrar fila">
+    <mat-button-toggle value="pending">Pendentes ({{ pendingCount() }})</mat-button-toggle>
+    <mat-button-toggle value="all">Todos</mat-button-toggle>
+  </mat-button-toggle-group>
+</header>
+
+<p class="notice" role="note" data-testid="risk-notice">
+  <mat-icon inline>info</mat-icon>
+  Esta fila é um aviso visual calculado no navegador (madrugada, valor perto do limite e contraparte nova).
+  A lista de contrapartes conhecidas vem do próprio extrato, não de uma lista aprovada no servidor.
+  Ela não substitui as travas do servidor: limites, idempotência e listas de titulares continuam valendo no BFF.
+</p>
+
+<section class="queue">
+  @for (alert of visible(); track alert.id) {
+    <mat-card appearance="outlined" class="item" [nexoRiskHighlight]="alert.score" [attr.data-testid]="'alert-' + alert.transactionId">
+      <mat-card-content>
+        <div class="item__head">
+          <strong>{{ alert.description }}</strong>
+          <nexo-risk-badge [score]="alert.score" />
+        </div>
+        <p class="amount">{{ alert.amountBrl | brlCurrency }}</p>
+        <ul>
+          @for (reason of alert.reasons; track reason) {
+            <li>{{ reason }}</li>
+          }
+        </ul>
+        <small class="muted">Sinalizado em {{ alert.createdAtIso | date: 'dd/MM HH:mm' }} · {{ decisionLabel(alert.decision) }}</small>
+      </mat-card-content>
+      @if (alert.decision === 'pending') {
+        <mat-card-actions align="end">
+          <button mat-button type="button" (click)="decide(alert, 'approved')" data-testid="approve">Aprovar</button>
+          <button mat-flat-button type="button" class="danger" (click)="decide(alert, 'blocked')" data-testid="block">Bloquear</button>
+        </mat-card-actions>
+      }
+    </mat-card>
+  } @empty {
+    <p class="muted">{{ store.state() === 'loading' ? 'Carregando operações...' : 'Nenhuma operação na fila.' }}</p>
+  }
+</section>

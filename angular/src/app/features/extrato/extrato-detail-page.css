@@ -1,0 +1,7 @@
+.receipt { max-width: 560px; margin-top: 12px; }
+.amount { font-size: 2rem; font-weight: 600; color: var(--nexo-risk-low); }
+.amount.neg { color: var(--nexo-risk-high); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+dt { color: var(--nexo-muted); }
+dd { margin: 0; word-break: break-word; }
+.muted { color: var(--nexo-muted); }

@@ -1,0 +1,4 @@
+h1 { margin: 0 0 16px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.search { flex: 1 1 320px; }
+.count { color: var(--nexo-muted); font-size: 0.8rem; }

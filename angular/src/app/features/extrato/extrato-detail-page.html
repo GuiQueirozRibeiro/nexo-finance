@@ -1,0 +1,27 @@
+<a mat-button routerLink="/extrato"><mat-icon>arrow_back</mat-icon> Voltar ao extrato</a>
+
+@if (transaction(); as tx) {
+  <mat-card appearance="outlined" class="receipt">
+    <mat-card-header>
+      <mat-card-title>Comprovante</mat-card-title>
+      <mat-card-subtitle>{{ typeLabels[tx.type] }}</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      <p class="amount" [class.neg]="tx.amount < 0">{{ tx.amount | brlCurrency }}</p>
+      <dl>
+        <dt>Descrição</dt><dd>{{ tx.title }}</dd>
+        <dt>Contraparte</dt><dd>{{ tx.merchantName }}</dd>
+        <dt>Categoria</dt><dd>{{ tx.categoryLabel }}</dd>
+        <dt>Data</dt><dd>{{ tx.dateIso | date: 'dd/MM/yyyy HH:mm:ss' }}</dd>
+        <dt>Identificador</dt><dd><code>{{ tx.id }}</code></dd>
+      </dl>
+    </mat-card-content>
+    <mat-card-actions>
+      <button mat-stroked-button type="button" (click)="print()"><mat-icon>print</mat-icon> Imprimir</button>
+    </mat-card-actions>
+  </mat-card>
+} @else if (store.state() === 'loading') {
+  <p>Carregando...</p>
+} @else {
+  <p class="muted" role="status">Transação não encontrada.</p>
+}

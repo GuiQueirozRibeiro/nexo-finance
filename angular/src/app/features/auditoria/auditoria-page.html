@@ -1,0 +1,60 @@
+<h1>Auditoria</h1>
+<p class="muted">
+  Cada chamada ao BFF leva um <code>X-Correlation-Id</code>. O servidor grava o mesmo id em
+  <code>audit_logs</code>, então um evento daqui pode ser achado no Firestore.
+</p>
+
+<mat-card appearance="outlined">
+  <mat-card-content>
+    <div class="filters">
+      <mat-form-field appearance="outline">
+        <mat-label>Resultado</mat-label>
+        <mat-select [(ngModel)]="outcome" data-testid="outcome-filter">
+          <mat-option value="all">Todos</mat-option>
+          <mat-option value="success">Sucesso</mat-option>
+          <mat-option value="refused">Recusado</mat-option>
+          <mat-option value="error">Erro</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="grow">
+        <mat-label>Correlation ID</mat-label>
+        <input matInput [(ngModel)]="correlation" autocomplete="off" data-testid="correlation-filter" />
+      </mat-form-field>
+      <button mat-stroked-button type="button" (click)="audit.clear()">Limpar trilha</button>
+    </div>
+
+    <div class="wrap">
+      <table mat-table [dataSource]="filtered()" aria-label="Trilha de auditoria">
+        <ng-container matColumnDef="time">
+          <th mat-header-cell *matHeaderCellDef>Hora</th>
+          <td mat-cell *matCellDef="let e">{{ e.timestampIso | date: 'HH:mm:ss' }}</td>
+        </ng-container>
+        <ng-container matColumnDef="category">
+          <th mat-header-cell *matHeaderCellDef>Tipo</th>
+          <td mat-cell *matCellDef="let e">{{ e.category }}</td>
+        </ng-container>
+        <ng-container matColumnDef="action">
+          <th mat-header-cell *matHeaderCellDef>Evento</th>
+          <td mat-cell *matCellDef="let e">{{ e.action }}</td>
+        </ng-container>
+        <ng-container matColumnDef="status">
+          <th mat-header-cell *matHeaderCellDef>Status</th>
+          <td mat-cell *matCellDef="let e"><span class="outcome" [class]="'outcome outcome--' + e.outcome">{{ e.status ?? e.outcome }}</span></td>
+        </ng-container>
+        <ng-container matColumnDef="duration">
+          <th mat-header-cell *matHeaderCellDef>Latência</th>
+          <td mat-cell *matCellDef="let e">{{ e.durationMs === null ? '' : e.durationMs + ' ms' }}</td>
+        </ng-container>
+        <ng-container matColumnDef="correlation">
+          <th mat-header-cell *matHeaderCellDef>Correlation ID</th>
+          <td mat-cell *matCellDef="let e"><code>{{ e.correlationId ?? '' }}</code></td>
+        </ng-container>
+        <tr mat-header-row *matHeaderRowDef="columns"></tr>
+        <tr mat-row *matRowDef="let row; columns: columns"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="mat-cell muted" [attr.colspan]="columns.length">Nenhum evento registrado.</td>
+        </tr>
+      </table>
+    </div>
+  </mat-card-content>
+</mat-card>

@@ -1,0 +1,11 @@
+h1 { margin: 0 0 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.grow { flex: 1 1 260px; }
+.wrap { overflow-x: auto; }
+table { width: 100%; }
+.muted { color: var(--nexo-muted); }
+code { font-size: 0.75rem; }
+.outcome { padding: 2px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+.outcome--success { color: var(--nexo-risk-low); }
+.outcome--refused { color: var(--nexo-risk-medium); }
+.outcome--error { color: var(--nexo-risk-high); }

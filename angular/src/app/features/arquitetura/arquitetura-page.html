@@ -1,0 +1,86 @@
+<h1>Arquitetura Angular</h1>
+<p class="muted">Como este console atende os 16 itens da disciplina Aplicações Corporativas com Angular.</p>
+
+<mat-button-toggle-group [(ngModel)]="filter" aria-label="Filtrar por competência">
+  <mat-button-toggle [value]="0">Todas (16)</mat-button-toggle>
+  @for (c of competencyIds; track c) {
+    <mat-button-toggle [value]="c">Competência {{ c }}</mat-button-toggle>
+  }
+</mat-button-toggle-group>
+
+<mat-accordion class="rubric" multi>
+  @for (item of items(); track item.id) {
+    <mat-expansion-panel>
+      <mat-expansion-panel-header>
+        <mat-panel-title><span class="tag">{{ item.id }}</span> {{ item.title }}</mat-panel-title>
+        <mat-panel-description>{{ competencies[item.competency] }}</mat-panel-description>
+      </mat-expansion-panel-header>
+      <p>{{ item.how }}</p>
+      <p class="files">
+        @for (file of item.files; track file) {
+          <code>{{ file }}</code>
+        }
+      </p>
+    </mat-expansion-panel>
+  }
+</mat-accordion>
+
+<section class="grid">
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>Guards e interceptors</mat-card-title></mat-card-header>
+    <mat-card-content>
+      <ol>
+        <li><code>idempotencyInterceptor</code>: gera <code>X-Idempotency-Key</code> uma vez por PIX.</li>
+        <li><code>correlationAuditInterceptor</code>: <code>X-Correlation-Id</code>, latência e status.</li>
+        <li><code>securityErrorInterceptor</code>: 401 encerra a sessão; só GET é repetido.</li>
+        <li><code>authTokenInterceptor</code>: Bearer só para a origem exata do BFF.</li>
+      </ol>
+      <p><code>roleGuard</code> usa <code>CanMatch</code>: sem o papel, o chunk da tela nem é baixado. O papel vem do servidor (<code>/api/console/session</code>).</p>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>XSS e sanitização</mat-card-title></mat-card-header>
+    <mat-card-content>
+      <mat-form-field appearance="outline" class="full">
+        <mat-label>Texto vindo de fora</mat-label>
+        <input matInput [(ngModel)]="xssInput" data-testid="xss-input" />
+      </mat-form-field>
+      <p><strong>Interpolação:</strong> <span data-testid="xss-text">{{ xssInput() }}</span></p>
+      <p><strong>[innerHTML] sanitizado:</strong> <span data-testid="xss-html" [innerHTML]="xssInput()"></span></p>
+      <p class="muted">A interpolação mostra o texto cru. No <code>[innerHTML]</code>, o Angular remove o <code>onerror</code> antes de renderizar. O console não usa <code>bypassSecurityTrust*</code>.</p>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>Signals x RxJS</mat-card-title></mat-card-header>
+    <mat-card-content>
+      <p><strong>Signals</strong> para estado síncrono da tela: sessão, KPIs com <code>computed()</code>, filtros.</p>
+      <p><strong>RxJS</strong> para fluxos no tempo: busca com <code>debounceTime</code> e <code>switchMap</code>, retry HTTP, fila antifraude em <code>BehaviorSubject</code>.</p>
+      <p><code>toSignal()</code> e <code>toObservable()</code> ligam os dois mundos. Sem zone.js: a detecção de mudança segue os signals.</p>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>Domínio compartilhado com o portal</mat-card-title></mat-card-header>
+    <mat-card-content>
+      <p>O validador abaixo é o <code>PixKeyValidator</code> de <code>src/domain</code>, o mesmo do portal Next, importado por <code>&#64;nexo/domain</code>. O domínio depende só de <code>&#64;/core/kernel</code>, sem código de navegador.</p>
+      <div class="demo">
+        <mat-form-field appearance="outline">
+          <mat-label>Tipo</mat-label>
+          <mat-select [(ngModel)]="demoType">
+            <mat-option value="CPF">CPF</mat-option>
+            <mat-option value="EMAIL">E-mail</mat-option>
+            <mat-option value="PHONE">Celular</mat-option>
+            <mat-option value="RANDOM">Aleatória</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" class="full">
+          <mat-label>Chave</mat-label>
+          <input matInput [(ngModel)]="demoKey" data-testid="demo-key" />
+        </mat-form-field>
+      </div>
+      <p [class.ok]="demoResult().ok" [class.bad]="!demoResult().ok" data-testid="demo-result">{{ demoResult().text }}</p>
+    </mat-card-content>
+  </mat-card>
+</section>

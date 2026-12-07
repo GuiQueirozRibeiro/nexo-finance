@@ -1,7 +1,8 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin } from 'rxjs';
 import type { StatementResponse, TransferLimitsResponse } from '../models/banking';
+import { AuthService } from './auth.service';
 import { BankingApiService } from './banking-api.service';
 import { RiskMonitorService, normalizeCounterpart } from './risk-monitor.service';
 
@@ -26,6 +27,17 @@ export class FinanceStoreService {
   readonly limits = this._limits.asReadonly();
   readonly state = this._state.asReadonly();
   readonly error = this._error.asReadonly();
+
+  constructor() {
+    // Troca de usuário ou saída: dados do anterior não ficam na tela.
+    const auth = inject(AuthService);
+    let lastUid: string | null | undefined;
+    effect(() => {
+      const uid = auth.session()?.uid ?? null;
+      if (lastUid !== undefined && uid !== lastUid) untracked(() => this.reset());
+      lastUid = uid;
+    });
+  }
 
   readonly transactions = computed(() => this._statement()?.transactions ?? []);
 
@@ -73,6 +85,19 @@ export class FinanceStoreService {
           this._error.set(err instanceof Error ? err.message : 'Falha ao carregar os dados.');
         },
       });
+  }
+
+  reset(): void {
+    this._statement.set(null);
+    this._limits.set(null);
+    this._state.set('idle');
+    this._error.set(null);
+    this.risk.reset();
+  }
+
+  /** Busca uma transação do extrato carregado. */
+  findTransaction(id: string) {
+    return this.transactions().find((t) => t.id === id) ?? null;
   }
 
   /** Registra uma saída recém-confirmada sem esperar novo carregamento. */

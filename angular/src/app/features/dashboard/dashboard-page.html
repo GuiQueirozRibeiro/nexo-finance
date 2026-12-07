@@ -1,0 +1,74 @@
+<header class="page-header">
+  <h1>Dashboard</h1>
+  <button mat-stroked-button type="button" (click)="store.load()" [disabled]="store.state() === 'loading'">Atualizar</button>
+</header>
+
+@if (negado()) {
+  <p class="banner" role="alert">Seu papel não dá acesso a "{{ negado() }}". O pedido foi registrado na auditoria.</p>
+}
+
+@switch (store.state()) {
+  @case ('loading') {
+    <mat-progress-bar mode="indeterminate" aria-label="Carregando dados" />
+  }
+  @case ('error') {
+    <p class="banner" role="alert">{{ store.error() }}</p>
+  }
+}
+
+<section class="kpis">
+  @for (kpi of kpis(); track kpi.label) {
+    <nexo-kpi-card [id]="kpi.id" [label]="kpi.label" [value]="kpi.value" [hint]="kpi.hint" [trend]="kpi.trend" (selected)="openKpi($event)" />
+  }
+</section>
+
+<section class="grid">
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>Limites PIX</mat-card-title></mat-card-header>
+    <mat-card-content>
+      @if (store.limits(); as limits) {
+        <p>Por operação: <strong>{{ limits.perTransferBrl | brlCurrency }}</strong></p>
+        <p>Diário: <strong>{{ limits.dailyBrl | brlCurrency }}</strong> (usado {{ limits.spentTodayBrl | brlCurrency }})</p>
+        @if (dailyUsage() !== null) {
+          <mat-progress-bar mode="determinate" [value]="dailyUsage()" [attr.aria-label]="'Uso do limite diário: ' + dailyUsage() + '%'" />
+        } @else {
+          <p class="warn">Total do dia indisponível: novas saídas ficam bloqueadas no servidor.</p>
+        }
+      } @else {
+        <p class="muted">Sem dados de limite.</p>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header><mat-card-title>Alertas de risco recentes</mat-card-title></mat-card-header>
+    <mat-card-content>
+      @for (alert of recentAlerts(); track alert.id) {
+        <div class="alert" [nexoRiskHighlight]="alert.score">
+          <span>{{ alert.description }} · {{ alert.amountBrl | brlCurrency }}</span>
+          <nexo-risk-badge [score]="alert.score" />
+        </div>
+      } @empty {
+        <p class="muted">Nenhum alerta pendente.</p>
+      }
+      @if (auth.hasAnyRole(['admin_banco', 'analista_risco'])) {
+        <a mat-button routerLink="/antifraude">Abrir fila antifraude</a>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  @if (systemStatus) {
+    <mat-card appearance="outlined" data-testid="system-status">
+      <mat-card-header><mat-card-title>Status do sistema</mat-card-title></mat-card-header>
+      <mat-card-content>
+        @if (systemStatus(); as status) {
+          <p>Asaas: <strong>{{ status.asaas.configured ? (status.asaas.environment ?? 'configurado') : 'não configurado' }}</strong></p>
+          <p>Período dos limites: <strong>{{ status.limits.period === 'DAY' ? 'diurno' : 'noturno' }}</strong></p>
+          <p class="muted">Gerado em {{ status.generatedAtIso }}</p>
+        } @else {
+          <p class="muted">Status indisponível.</p>
+        }
+      </mat-card-content>
+    </mat-card>
+  }
+</section>

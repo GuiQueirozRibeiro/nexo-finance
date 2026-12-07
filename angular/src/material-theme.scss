@@ -22,6 +22,7 @@ html {
   // Superfícies pretas iguais às do portal web.
   @include mat.theme-overrides(
     (
+      background: #09090b,
       surface: #09090b,
       surface-container: #121215,
       surface-container-low: #0f0f12,
@@ -39,6 +40,7 @@ html[data-theme='light'] {
 
   @include mat.theme-overrides(
     (
+      background: #fafafa,
       surface: #fafafa,
       surface-container: #ffffff,
       primary: #ff5500,
