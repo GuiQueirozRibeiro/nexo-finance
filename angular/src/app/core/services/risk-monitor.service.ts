@@ -46,10 +46,14 @@ export class RiskMonitorService {
   score(tx: StatementTransaction, context: RiskRuleContext): { score: number; reasons: string[] } {
     const reasons: string[] = [];
     let score = 0;
-    const amount = Math.abs(tx.amount);
+    const amount = Number.isFinite(tx.amount) ? Math.abs(tx.amount) : Number.POSITIVE_INFINITY;
     const hour = saoPauloHour(tx.dateIso);
 
-    if (hour < 6) {
+    if (hour === null) {
+      // Data ilegível não pode passar como segura.
+      score += 35;
+      reasons.push('Data da operação inválida');
+    } else if (hour < 6) {
       score += 35;
       reasons.push('Operação de madrugada');
     }
@@ -57,7 +61,7 @@ export class RiskMonitorService {
       score += 40;
       reasons.push('Valor acima de 80% do limite por operação');
     }
-    if (!context.knownCounterparts.has(tx.merchantName.trim().toLowerCase())) {
+    if (!context.knownCounterparts.has((tx.merchantName ?? '').trim().toLowerCase())) {
       score += 25;
       reasons.push('Contraparte nova');
     }
@@ -112,6 +116,8 @@ const SP_HOUR = new Intl.DateTimeFormat('en-US', {
 });
 
 /** Hora no fuso de São Paulo, o mesmo usado pelos limites noturnos do BFF. */
-function saoPauloHour(iso: string): number {
-  return Number(SP_HOUR.format(new Date(iso)));
+function saoPauloHour(iso: string): number | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return Number(SP_HOUR.format(date));
 }

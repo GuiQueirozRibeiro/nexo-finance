@@ -57,6 +57,16 @@ describe('serviços do console', () => {
     expect(risk.decide(suspicious!.id, 'approved')).toBe(false);
   });
 
+  it('RiskMonitorService trata data inválida como suspeita', () => {
+    const risk = TestBed.inject(RiskMonitorService);
+    const { score, reasons } = risk.score(
+      { id: 'x', title: 'PIX', merchantName: 'Conhecido', amount: -10, type: 'PIX_TRANSFER', categoryLabel: '', dateIso: 'lixo' },
+      { perTransferLimitBrl: 5_000, knownCounterparts: new Set(['conhecido']) },
+    );
+    expect(score).toBe(35);
+    expect(reasons).toContain('Data da operação inválida');
+  });
+
   it('FinanceStoreService calcula KPIs com computed()', async () => {
     TestBed.inject(AuthService).startDemo('admin_banco');
     const store = TestBed.inject(FinanceStoreService);
