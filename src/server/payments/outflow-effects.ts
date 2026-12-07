@@ -5,7 +5,8 @@
  * ao usuário não espera o Firestore nem o Resend. Nada aqui lança erro.
  *
  * - Sucesso: `audit_logs` + comprovante por e-mail.
- * - Recusa pela política de limites: `audit_logs` + alerta de segurança por e-mail.
+ * - Recusa pela política de limites: `audit_logs` + alerta de segurança por e-mail
+ *   (o alerta não pode ser desligado; o comprovante pode, em /portal/configuracoes).
  * - Outras recusas (valor inválido, gateway fora): só `audit_logs`.
  */
 
@@ -24,6 +25,7 @@ import {
 } from '@/server/email/email-service';
 import { renderPixReceipt, renderSecurityAlert } from '@/server/email/email-templates';
 import type { OutflowFailure, OutflowSuccess } from '@/server/payments/outflow';
+import { type PreferencesStore, getPreferencesStore } from '@/server/preferences/preferences-store';
 
 /**
  * Chave de idempotência do pedido: o cabeçalho `X-Idempotency-Key` tem
@@ -64,6 +66,7 @@ export interface OutflowEffectDeps {
   readonly auditSink?: AuditSink;
   readonly email?: EmailServiceDeps;
   readonly now?: () => Date;
+  readonly preferences?: PreferencesStore;
 }
 
 export async function reportOutflow(
@@ -99,6 +102,12 @@ export async function reportOutflow(
   const emailDeps = deps.email ?? defaultEmailDeps();
 
   if (result.ok) {
+    // Comprovante respeita a preferência; se ela não puder ser lida, envia.
+    const wantsReceipt = await (deps.preferences ?? getPreferencesStore())
+      .get(user.uid)
+      .then((p) => p.emailReceipts)
+      .catch(() => true);
+    if (!wantsReceipt) return;
     await sendTransactionalEmail(
       {
         kind: 'pix_receipt_sent',

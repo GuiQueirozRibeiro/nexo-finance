@@ -31,11 +31,12 @@ import {
 import { runExclusive } from '@/server/pix/transfer-guard';
 import {
   type TransferDecision,
+  type TransferLimits,
   evaluateTransfer,
   getSaoPauloDateIso,
-  loadTransferLimitConfig,
-  resolveLimitsForMoment,
 } from '@/server/pix/transfer-policy';
+import { resolveEffectiveLimits } from '@/server/preferences/effective-limits';
+import { type PreferencesStore, getPreferencesStore } from '@/server/preferences/preferences-store';
 
 export type OutflowResult<T> =
   | { readonly ok: true; readonly value: T }
@@ -88,6 +89,7 @@ export function isAccountHolder(
 export function authorizeAndSend<T>(
   request: OutflowRequest<T>,
   ledger: OutflowLedger = getOutflowLedger(),
+  preferences: PreferencesStore = getPreferencesStore(),
 ): Promise<OutflowSuccess<T> | OutflowFailure> {
   const { user, asaas, idempotencyKey } = request;
 
@@ -116,7 +118,14 @@ export function authorizeAndSend<T>(
 
     const now = new Date();
     const dateIso = getSaoPauloDateIso(now);
-    const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
+    let limits: TransferLimits;
+    try {
+      // Teto do servidor reduzido pelo limite que o próprio usuário escolheu.
+      limits = (await resolveEffectiveLimits(user.uid, now, preferences)).limits;
+    } catch {
+      await releaseKey();
+      return LEDGER_UNAVAILABLE;
+    }
     const gatewaySpentCents = await sumOutflowOnDateCents(asaas, dateIso);
 
     let decision: TransferDecision;

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuditEntry } from '@/server/audit/audit-log';
 import type { EmailClient, EmailLogEntry } from '@/server/email/email-service';
 import { readIdempotencyKey, reportOutflow } from '@/server/payments/outflow-effects';
+import { MemoryPreferencesStore } from '@/server/preferences/preferences-store';
+import { DEFAULT_PREFERENCES } from '@/server/preferences/user-preferences';
 
 const user = {
   uid: 'titular',
@@ -66,6 +68,18 @@ describe('reportOutflow', () => {
     );
     expect(t.audits[0]).toMatchObject({ action: 'pix.transfer.refused', outcome: 'refused' });
     expect(t.emailLogs[0]?.kind).toBe('security_alert');
+  });
+
+  it('comprovante desligado nas preferências: audita e não envia', async () => {
+    const t = setup();
+    const preferences = new MemoryPreferencesStore();
+    await preferences.set('titular', { ...DEFAULT_PREFERENCES, emailReceipts: false });
+    await reportOutflow(
+      { request: request(), user, kind: 'pix_transfer', result: { ok: true, value: {}, amountCents: 100 }, counterpartLabel: 'x' },
+      { ...t.deps, preferences },
+    );
+    expect(t.audits).toHaveLength(1);
+    expect(t.send).not.toHaveBeenCalled();
   });
 
   it('outras falhas: só audita, sem e-mail', async () => {

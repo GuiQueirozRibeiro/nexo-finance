@@ -20,7 +20,8 @@ export type AuditAction =
   | 'bill.paid'
   | 'payment.refused'
   | 'pix.charge.created'
-  | 'admin.status.viewed';
+  | 'admin.status.viewed'
+  | 'preferences.updated';
 
 export type AuditOutcome = 'success' | 'refused' | 'error';
 

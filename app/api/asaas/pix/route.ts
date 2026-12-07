@@ -12,6 +12,7 @@
  * 5. Nada é simulado: sem chave ou com erro do gateway, a resposta é um erro.
  */
 
+import { type EffectiveLimits, resolveEffectiveLimits } from '@/server/preferences/effective-limits';
 import { NextResponse, after } from 'next/server';
 import QRCode from 'qrcode';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
@@ -29,8 +30,6 @@ import { readIdempotencyKey, reportOutflow } from '@/server/payments/outflow-eff
 import { isValidIdempotencyKey } from '@/server/pix/transfer-guard';
 import {
   getSaoPauloDateIso,
-  loadTransferLimitConfig,
-  resolveLimitsForMoment,
 } from '@/server/pix/transfer-policy';
 
 const PIX_KEY_TYPES: readonly string[] = ['CPF', 'CNPJ', 'EMAIL', 'PHONE', 'EVP'];
@@ -78,12 +77,18 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   if (rawBody.action === 'GET_LIMITS') {
     const now = new Date();
-    const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
+    let effective: EffectiveLimits;
+    try {
+      effective = await resolveEffectiveLimits(user.uid, now);
+    } catch {
+      return jsonError('Não foi possível ler seus limites agora. Tente novamente.', 503);
+    }
     const spentTodayCents = await sumOutflowOnDateCents(asaas, getSaoPauloDateIso(now));
     return NextResponse.json({
-      perTransferBrl: limits.perTransferCents / 100,
-      dailyBrl: limits.dailyCents / 100,
+      perTransferBrl: effective.limits.perTransferCents / 100,
+      dailyBrl: effective.limits.dailyCents / 100,
       spentTodayBrl: spentTodayCents === null ? null : spentTodayCents / 100,
+      period: effective.period === 'night' ? 'NIGHT' : 'DAY',
     });
   }
 

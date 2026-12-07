@@ -130,6 +130,15 @@ export function isNightHour(
  * Fim de semana e feriado seguem a mesma regra de horário. Para tratá-los como
  * período noturno o dia inteiro, este é o único ponto a mudar.
  */
+export function resolvePeriodForMoment(
+  now: Date,
+  config: TransferLimitConfig,
+): 'day' | 'night' {
+  return isNightHour(getSaoPauloHour(now), config.nightStartHour, config.nightEndHour)
+    ? 'night'
+    : 'day';
+}
+
 export function resolveLimitsForMoment(
   now: Date,
   config: TransferLimitConfig,
