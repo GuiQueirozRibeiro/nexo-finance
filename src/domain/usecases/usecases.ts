@@ -15,7 +15,7 @@ import {
   ValidationFailure,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type { BankAccount } from '../entities/bank-account.entity';
 import {
   type DashboardSummary,

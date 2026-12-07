@@ -15,7 +15,7 @@ import {
   assertNever,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type {
   PixKeyType,
   PixOperationStatus,

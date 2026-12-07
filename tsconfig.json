@@ -63,6 +63,7 @@
   ],
   "exclude": [
     "node_modules",
-    "dist-core"
+    "dist-core",
+    "angular"
   ]
 }

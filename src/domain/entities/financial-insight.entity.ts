@@ -12,7 +12,7 @@
 import {
   TransactionCategory,
   getCategoryLabel,
-} from '@/core';
+} from '@/core/kernel';
 import type { BankAccount } from './bank-account.entity';
 import type {
   BudgetThresholdTuple,

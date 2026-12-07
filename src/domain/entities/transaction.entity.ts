@@ -16,7 +16,7 @@ import {
   getCategoryLabel,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type { CurrencyCode, TransactionType } from './financial-primitives';
 
 export interface TransactionProps {

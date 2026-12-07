@@ -21,7 +21,7 @@ import {
   getInstitutionDisplayName,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type { BudgetThresholdTuple, PixKeyType } from './financial-primitives';
 import { PixKeyValidator } from './pix-operation.entity';
 

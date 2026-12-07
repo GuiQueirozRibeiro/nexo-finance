@@ -13,7 +13,7 @@ import {
   type InstitutionCode,
   type TransactionCategory,
   assertNever,
-} from '@/core';
+} from '@/core/kernel';
 
 export type CurrencyCode = 'BRL' | 'USD' | 'EUR';
 

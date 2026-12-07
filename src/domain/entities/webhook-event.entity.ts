@@ -19,7 +19,7 @@ import {
   isPlainRecord,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type { TransactionType } from './financial-primitives';
 
 export type AsaasWebhookEventName =

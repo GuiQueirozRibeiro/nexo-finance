@@ -3,7 +3,7 @@
  * inspirados em core/lib/src/services/media/domain/repository/media_repository.dart do App_Nasa.
  */
 
-import type { Either, Failure, InstitutionCode, TransactionCategory } from '@/core';
+import type { Either, Failure, InstitutionCode, TransactionCategory } from '@/core/kernel';
 import type { BankAccount } from '../entities/bank-account.entity';
 import type { OpenFinanceSyncReport } from '../entities/financial-primitives';
 import type {

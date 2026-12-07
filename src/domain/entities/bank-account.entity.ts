@@ -16,7 +16,7 @@ import {
   getInstitutionDisplayName,
   left,
   right,
-} from '@/core';
+} from '@/core/kernel';
 import type {
   BankCoordinatesTuple,
   OpenFinanceConsentStatus,

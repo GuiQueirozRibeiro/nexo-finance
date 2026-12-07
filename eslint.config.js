@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 
 export default defineConfig([
-  globalIgnores(['dist', 'dist-core', '.next', 'node_modules', 'next-env.d.ts']),
+  globalIgnores(['dist', 'dist-core', '.next', 'node_modules', 'next-env.d.ts', 'angular/**']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
