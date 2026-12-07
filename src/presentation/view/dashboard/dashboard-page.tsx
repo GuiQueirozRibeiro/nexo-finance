@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import QRCode from 'qrcode';
 import {
   ArrowDownLeft,
@@ -61,6 +62,14 @@ import { AssistantPanel } from './assistant-panel';
 import { PreferencesPanel } from './preferences-panel';
 import { ReportsPanel } from './reports-panel';
 import { NexoNavbar } from '../components/nexo-navbar';
+
+const PluggyConnectWidget = dynamic(() => import('./pluggy-connect-widget'), {
+  ssr: false,
+});
+
+/** Build de produção: o interruptor de ambiente do gateway PIX fica oculto. */
+const IS_PROD_BUILD =
+  (process.env.NEXT_PUBLIC_APP_FLAVOR ?? '').trim().toUpperCase() === 'PROD';
 
 export type PortalTab =
   | 'overview'
@@ -946,20 +955,22 @@ NEWFILEVERSION:100
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                viewModel.switchFlavor(
-                  state.activeFlavor === AppFlavor.DEV
-                    ? AppFlavor.PROD
-                    : AppFlavor.DEV,
-                )
-              }
-              title="Alternar ambiente do gateway PIX"
-              className="rounded-full nexo-card px-3.5 py-1.5 text-xs font-medium nexo-text-secondary hover:border-[#ff5500]/50 transition-colors"
-            >
-              {state.activeFlavor === AppFlavor.DEV ? 'Sandbox' : 'Asaas Live'}
-            </button>
+            {!IS_PROD_BUILD && (
+              <button
+                type="button"
+                onClick={() =>
+                  viewModel.switchFlavor(
+                    state.activeFlavor === AppFlavor.DEV
+                      ? AppFlavor.PROD
+                      : AppFlavor.DEV,
+                  )
+                }
+                title="Alternar ambiente do gateway PIX"
+                className="rounded-full nexo-card px-3.5 py-1.5 text-xs font-medium nexo-text-secondary hover:border-[#ff5500]/50 transition-colors"
+              >
+                {state.activeFlavor === AppFlavor.DEV ? 'Sandbox' : 'Asaas Live'}
+              </button>
+            )}
 
             <Link
               href="/portal/configuracoes"
@@ -2651,7 +2662,7 @@ NEWFILEVERSION:100
         {/* =====================================================================
             SEÇÃO INLINE: PLUGGY CONNECT OFICIAL (SEM MODAL / FLUXO NATURAL)
            ===================================================================== */}
-        {pluggyConnectToken && (
+        {(pluggyConnectToken || pluggyStatusMsg) && (
           <section className="w-full max-w-4xl mx-auto rounded-3xl nexo-card p-6 sm:p-8 space-y-5 shadow-2xl animate-in fade-in border-[#ff5500]/30">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-4">
               <div>
@@ -2664,7 +2675,10 @@ NEWFILEVERSION:100
               </div>
               <button
                 type="button"
-                onClick={() => setPluggyConnectToken(null)}
+                onClick={() => {
+                  setPluggyConnectToken(null);
+                  setPluggyStatusMsg(null);
+                }}
                 className="flex items-center gap-1.5 rounded-full nexo-elevated px-3 py-1.5 text-xs nexo-text-secondary hover:text-[#ff5500] transition-colors"
               >
                 <X className="h-4 w-4" />
@@ -2673,15 +2687,17 @@ NEWFILEVERSION:100
             </div>
 
             {/* Aviso Sandbox vs Produção */}
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-1.5">
-              <p className="font-semibold text-amber-500 flex items-center gap-2">
-                <span>⚡</span>
-                <span>Ambiente Open Finance: Teste com Sandbox</span>
-              </p>
-              <p className="nexo-text-secondary leading-relaxed">
-                No ambiente de homologação (Sandbox), selecione a instituição <strong>Pluggy Bank</strong> para testar a sincronização imediata. Conexões com bancos reais (Santander, Itaú, Nubank) exigem autorização de produção no painel de desenvolvedor da Pluggy.
-              </p>
-            </div>
+            {pluggyConnectToken && (
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-1.5">
+                <p className="font-semibold text-amber-500 flex items-center gap-2">
+                  <span>⚡</span>
+                  <span>Ambiente Open Finance: Teste com Sandbox</span>
+                </p>
+                <p className="nexo-text-secondary leading-relaxed">
+                  No ambiente de homologação (Sandbox), selecione a instituição <strong>Pluggy Bank</strong> para testar a sincronização imediata. Conexões com bancos reais (Santander, Itaú, Nubank) exigem autorização de produção no painel de desenvolvedor da Pluggy.
+                </p>
+              </div>
+            )}
 
             {/* Feedback / Status Pluggy */}
             {pluggyStatusMsg && (
@@ -2697,14 +2713,22 @@ NEWFILEVERSION:100
               </div>
             )}
 
-            <div className="w-full rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-white">
-              <iframe
-                title="Pluggy Connect Open Finance"
-                src={`https://connect.pluggy.ai?connect_token=${encodeURIComponent(pluggyConnectToken)}&with_sandbox=true`}
-                className="w-full h-[540px] border-0"
-                allow="clipboard-read; clipboard-write"
-              />
-            </div>
+            {pluggyConnectToken && (
+              <>
+                <PluggyConnectWidget
+                  connectToken={pluggyConnectToken}
+                  includeSandbox
+                  onItemConnected={(itemId) => void handlePluggySuccess(itemId)}
+                  onClose={() => setPluggyConnectToken(null)}
+                  onError={(message) => setPluggyStatusMsg(message)}
+                />
+                <p className="text-xs nexo-text-secondary leading-relaxed">
+                  A janela da Pluggy abre por cima desta página. Ao concluir a
+                  conexão, as contas são importadas sozinhas com o identificador
+                  real da instituição.
+                </p>
+              </>
+            )}
 
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
               <button
@@ -2716,13 +2740,6 @@ NEWFILEVERSION:100
                 className="w-full sm:w-auto rounded-full nexo-card px-6 py-3 text-xs font-medium nexo-text-secondary hover:text-[#ff5500]"
               >
                 Voltar sem conectar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handlePluggySuccess(`item-${Date.now()}`)}
-                className="w-full sm:w-auto rounded-full bg-[#ff5500] px-8 py-3 text-xs font-medium text-white shadow-lg shadow-[#ff5500]/20 hover:brightness-110"
-              >
-                Confirmar e Sincronizar Contas
               </button>
             </div>
           </section>
