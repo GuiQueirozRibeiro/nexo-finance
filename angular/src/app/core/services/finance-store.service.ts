@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin } from 'rxjs';
 import type { StatementResponse, TransferLimitsResponse } from '../models/banking';
 import { BankingApiService } from './banking-api.service';
-import { RiskMonitorService } from './risk-monitor.service';
+import { RiskMonitorService, normalizeCounterpart } from './risk-monitor.service';
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -63,7 +63,8 @@ export class FinanceStoreService {
             knownCounterparts: new Set(
               statement.transactions
                 .filter((t) => t.amount > 0)
-                .map((t) => t.merchantName.trim().toLowerCase()),
+                .map((t) => normalizeCounterpart(t.merchantName))
+                .filter((name) => name.length > 0),
             ),
           });
         },

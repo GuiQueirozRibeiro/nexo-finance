@@ -78,8 +78,17 @@ describe('serviços do console', () => {
       { id: 'x', title: 'PIX', merchantName: 'Conhecido', amount: -10, type: 'PIX_TRANSFER', categoryLabel: '', dateIso: 'lixo' },
       { perTransferLimitBrl: 5_000, knownCounterparts: new Set(['conhecido']) },
     );
-    expect(score).toBe(35);
+    expect(score).toBeGreaterThanOrEqual(40);
     expect(reasons).toContain('Data da operação inválida');
+  });
+
+  it('RiskMonitorService não trata contraparte em branco como conhecida', () => {
+    const risk = TestBed.inject(RiskMonitorService);
+    const { reasons } = risk.score(
+      { id: 'y', title: 'PIX', merchantName: '   ', amount: -10, type: 'PIX_TRANSFER', categoryLabel: '', dateIso: '2026-12-07T15:00:00Z' },
+      { perTransferLimitBrl: 5_000, knownCounterparts: new Set(['']) },
+    );
+    expect(reasons).toContain('Contraparte sem identificação');
   });
 
   it('FinanceStoreService calcula KPIs com computed()', async () => {

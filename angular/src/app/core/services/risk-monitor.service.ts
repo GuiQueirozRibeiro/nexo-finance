@@ -4,6 +4,14 @@ import type { StatementTransaction } from '../models/banking';
 import { type RiskAlert, type RiskDecision, riskLevelFromScore } from '../models/risk';
 import { AuditTrailService } from './audit-trail.service';
 
+/** Pontuação mínima para virar alerta (nível médio). */
+export const ALERT_THRESHOLD = 40;
+
+/** Nome em minúsculas e sem espaços nas pontas; vazio vira `''` e nunca é "conhecido". */
+export function normalizeCounterpart(name: string | null | undefined): string {
+  return (name ?? '').trim().toLowerCase();
+}
+
 export interface RiskRuleContext {
   /** Limite por operação vigente, em reais. */
   readonly perTransferLimitBrl: number;
@@ -50,8 +58,8 @@ export class RiskMonitorService {
     const hour = saoPauloHour(tx.dateIso);
 
     if (hour === null) {
-      // Data ilegível não pode passar como segura.
-      score += 35;
+      // Data ilegível não pode passar como segura: sempre gera alerta para revisão.
+      score += ALERT_THRESHOLD;
       reasons.push('Data da operação inválida');
     } else if (hour < 6) {
       score += 35;
@@ -61,9 +69,10 @@ export class RiskMonitorService {
       score += 40;
       reasons.push('Valor acima de 80% do limite por operação');
     }
-    if (!context.knownCounterparts.has((tx.merchantName ?? '').trim().toLowerCase())) {
+    const counterpart = normalizeCounterpart(tx.merchantName);
+    if (!counterpart || !context.knownCounterparts.has(counterpart)) {
       score += 25;
-      reasons.push('Contraparte nova');
+      reasons.push(counterpart ? 'Contraparte nova' : 'Contraparte sem identificação');
     }
     return { score: Math.min(score, 100), reasons };
   }
@@ -75,7 +84,7 @@ export class RiskMonitorService {
     for (const tx of transactions) {
       if (tx.amount >= 0 || existing.has(tx.id)) continue;
       const { score, reasons } = this.score(tx, context);
-      if (score < 40) continue;
+      if (score < ALERT_THRESHOLD) continue;
       created.push({
         id: `risk-${tx.id}`,
         transactionId: tx.id,
