@@ -9,6 +9,10 @@
  * 3. aplica os limites do momento sobre o total de saídas do dia, somando as três
  *    origens no Asaas;
  * 4. só então chama o envio.
+ *
+ * A idempotência e a reserva do total do dia passam pelo `OutflowLedger`:
+ * Firestore com service account (vale entre instâncias) ou memória do processo.
+ * Se o livro não responder, a saída é recusada (falha fechada).
  */
 
 import {
@@ -21,10 +25,12 @@ import {
   parseUidList,
 } from '@/server/auth/firebase-token-verifier';
 import {
-  runExclusive,
-  transferDedupeRegistry,
-} from '@/server/pix/transfer-guard';
+  type OutflowLedger,
+  getOutflowLedger,
+} from '@/server/payments/outflow-ledger';
+import { runExclusive } from '@/server/pix/transfer-guard';
 import {
+  type TransferDecision,
   evaluateTransfer,
   getSaoPauloDateIso,
   loadTransferLimitConfig,
@@ -34,6 +40,28 @@ import {
 export type OutflowResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly status: number; readonly error: string };
+
+export interface OutflowSuccess<T> {
+  readonly ok: true;
+  readonly value: T;
+  /** Valor efetivamente autorizado e enviado, em centavos. */
+  readonly amountCents: number;
+}
+
+export interface OutflowFailure {
+  readonly ok: false;
+  readonly status: number;
+  readonly error: string;
+  /** `true` quando quem recusou foi a política de limites (vira alerta de segurança). */
+  readonly refusedByPolicy?: boolean;
+  readonly attemptedAmountBrl?: number;
+}
+
+const LEDGER_UNAVAILABLE: OutflowFailure = {
+  ok: false,
+  status: 503,
+  error: 'Não foi possível registrar o pedido com segurança. Tente novamente em instantes.',
+};
 
 export interface OutflowRequest<T> {
   readonly user: AuthenticatedUser;
@@ -59,11 +87,18 @@ export function isAccountHolder(
 
 export function authorizeAndSend<T>(
   request: OutflowRequest<T>,
-): Promise<OutflowResult<T>> {
+  ledger: OutflowLedger = getOutflowLedger(),
+): Promise<OutflowSuccess<T> | OutflowFailure> {
   const { user, asaas, idempotencyKey } = request;
 
-  return runExclusive(async (): Promise<OutflowResult<T>> => {
-    if (!transferDedupeRegistry.reserve(user.uid, idempotencyKey)) {
+  return runExclusive(async (): Promise<OutflowSuccess<T> | OutflowFailure> => {
+    let reserved: boolean;
+    try {
+      reserved = await ledger.reserveIdempotency(user.uid, idempotencyKey);
+    } catch {
+      return LEDGER_UNAVAILABLE;
+    }
+    if (!reserved) {
       return {
         ok: false,
         status: 409,
@@ -71,37 +106,55 @@ export function authorizeAndSend<T>(
       };
     }
 
+    const releaseKey = () => ledger.releaseIdempotency(user.uid, idempotencyKey).catch(() => undefined);
+
     const amount = await request.resolveAmountBrl();
     if (!amount.ok) {
-      transferDedupeRegistry.release(user.uid, idempotencyKey);
+      await releaseKey();
       return amount;
     }
 
     const now = new Date();
+    const dateIso = getSaoPauloDateIso(now);
     const limits = resolveLimitsForMoment(now, loadTransferLimitConfig(process.env));
-    const spentTodayCents = await sumOutflowOnDateCents(asaas, getSaoPauloDateIso(now));
+    const gatewaySpentCents = await sumOutflowOnDateCents(asaas, dateIso);
 
-    const decision = evaluateTransfer({
-      amountBrl: amount.value,
-      spentTodayCents,
-      user: { uid: user.uid, isAnonymous: user.isAnonymous },
-      allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
-      limits,
-    });
+    let decision: TransferDecision;
+    try {
+      decision = await ledger.reserveDaily(dateIso, gatewaySpentCents, (spentTodayCents) =>
+        evaluateTransfer({
+          amountBrl: amount.value,
+          spentTodayCents,
+          user: { uid: user.uid, isAnonymous: user.isAnonymous },
+          allowedUids: parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS),
+          limits,
+        }),
+      );
+    } catch {
+      await releaseKey();
+      return LEDGER_UNAVAILABLE;
+    }
     if (!decision.allowed) {
-      transferDedupeRegistry.release(user.uid, idempotencyKey);
-      return { ok: false, status: decision.status, error: decision.reason };
+      await releaseKey();
+      return {
+        ok: false,
+        status: decision.status,
+        error: decision.reason,
+        refusedByPolicy: true,
+        attemptedAmountBrl: amount.value,
+      };
     }
 
     const sent = await request.send(decision.amountCents);
     if (!sent.ok) {
       // 502 = a resposta do gateway não chegou e o estado é desconhecido: a chave
-      // segue reservada para impedir um segundo envio do mesmo pedido.
+      // e a reserva do dia ficam como estão para impedir um segundo envio.
       if (sent.status !== 502) {
-        transferDedupeRegistry.release(user.uid, idempotencyKey);
+        await releaseKey();
+        await ledger.releaseDaily(dateIso, decision.amountCents).catch(() => undefined);
       }
       return { ok: false, status: sent.status, error: sent.error };
     }
-    return { ok: true, value: sent.value };
+    return { ok: true, value: sent.value, amountCents: decision.amountCents };
   });
 }
