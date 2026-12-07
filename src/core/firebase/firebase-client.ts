@@ -66,6 +66,8 @@ export type SnapshotLoadResult =
 
 /** Prefixo das tabelas guardadas no navegador; apagadas ao sair da conta. */
 const LOCAL_CACHE_PREFIX = 'nexo_finance_';
+/** Uid dono da cópia local (começa com o prefixo, então sai junto na limpeza). */
+const LOCAL_CACHE_OWNER_KEY = `${LOCAL_CACHE_PREFIX}owner_uid`;
 
 const FIREBASE_CONFIG = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? '',
@@ -113,6 +115,7 @@ export class FirebaseClientManager {
         FirebaseClientManager._currentUser = fbUser
           ? FirebaseClientManager._mapUser(fbUser)
           : null;
+        FirebaseClientManager._bindLocalCacheToUser(fbUser?.uid ?? null);
         FirebaseClientManager._authResolved = true;
         FirebaseClientManager._notify();
       });
@@ -365,6 +368,23 @@ export class FirebaseClientManager {
   /**
    * Carrega o snapshot financeiro completo do usuário no Cloud Firestore se existir.
    */
+  /**
+   * A cópia local pertence a um uid. Se a sessão muda para outra conta ou
+   * some (sessão expirada, troca sem "Sair"), a cópia é apagada antes de
+   * qualquer tela ler. Assim, mesmo com o Firestore fora do ar, ninguém vê
+   * dados de outra conta.
+   */
+  private static _bindLocalCacheToUser(uid: string | null): void {
+    try {
+      const owner = window.localStorage.getItem(LOCAL_CACHE_OWNER_KEY);
+      if (owner === uid && uid !== null) return;
+      FirebaseClientManager._clearLocalCache();
+      if (uid) window.localStorage.setItem(LOCAL_CACHE_OWNER_KEY, uid);
+    } catch {
+      // Armazenamento bloqueado: não há cópia local para proteger.
+    }
+  }
+
   /** Apaga a cópia local das tabelas, para o próximo usuário do navegador não ver dados de outro. */
   private static _clearLocalCache(): void {
     try {

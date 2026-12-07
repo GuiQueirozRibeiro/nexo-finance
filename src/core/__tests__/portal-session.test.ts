@@ -56,3 +56,45 @@ describe('syncFromFirestore', () => {
     expect(store.get('nexo_finance_transactions_v3')).toBe('[]');
   });
 });
+
+describe('cópia local presa ao uid dono', () => {
+  const store = new Map<string, string>();
+  const fakeWindow = {
+    localStorage: {
+      get length() {
+        return store.size;
+      },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+  };
+  const bind = (uid: string | null) =>
+    (FirebaseClientManager as unknown as { _bindLocalCacheToUser(uid: string | null): void })._bindLocalCacheToUser(uid);
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    store.clear();
+  });
+
+  it('mesma conta mantém a cópia; outra conta ou sessão encerrada apaga', () => {
+    vi.stubGlobal('window', fakeWindow);
+    bind('uid-a');
+    store.set('nexo_finance_transactions_v3', '[{"id":"t1"}]');
+    store.set('nexo_theme', 'dark');
+
+    bind('uid-a');
+    expect(store.get('nexo_finance_transactions_v3')).toBe('[{"id":"t1"}]');
+
+    bind('uid-b');
+    expect(store.has('nexo_finance_transactions_v3')).toBe(false);
+    expect(store.get('nexo_finance_owner_uid')).toBe('uid-b');
+    expect(store.get('nexo_theme')).toBe('dark');
+
+    store.set('nexo_finance_transactions_v3', '[{"id":"t2"}]');
+    bind(null);
+    expect(store.has('nexo_finance_transactions_v3')).toBe(false);
+    expect(store.has('nexo_finance_owner_uid')).toBe(false);
+  });
+});
