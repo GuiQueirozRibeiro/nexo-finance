@@ -411,26 +411,7 @@ export function LoginPage() {
     const localDs = new FinanceLocalDataSourceImpl();
     localDs.resetToZero();
 
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(
-        'nexo_kyc_profile_v1',
-        JSON.stringify({
-          modality,
-          taxId,
-          fullName: fullName.trim(),
-          birthDate,
-          phone,
-          cep,
-          cityState,
-          addressStreet,
-          monthlyIncomeRange,
-          docType,
-          docNumber,
-          biometricVerified: true,
-          openedAtIso: new Date().toISOString(),
-        }),
-      );
-    }
+    // O perfil KYC (CPF, documento, endereço) não fica no navegador.
 
     const result = await FirebaseClientManager.registerWithEmail(
       fullName.trim(),

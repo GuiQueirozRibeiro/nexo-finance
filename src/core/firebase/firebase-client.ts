@@ -68,6 +68,8 @@ export type SnapshotLoadResult =
 const LOCAL_CACHE_PREFIX = 'nexo_finance_';
 /** Uid dono da cópia local (começa com o prefixo, então sai junto na limpeza). */
 const LOCAL_CACHE_OWNER_KEY = `${LOCAL_CACHE_PREFIX}owner_uid`;
+/** Chaves antigas com dados pessoais fora do prefixo; apagadas junto. */
+const LEGACY_PERSONAL_KEYS = ['nexo_kyc_profile_v1'] as const;
 
 const FIREBASE_CONFIG = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? '',
@@ -215,6 +217,7 @@ export class FirebaseClientManager {
       );
       const mapped = FirebaseClientManager._mapUser(credential.user);
       FirebaseClientManager._currentUser = mapped;
+      FirebaseClientManager._bindLocalCacheToUser(mapped.uid);
       FirebaseClientManager._notify();
       return right(mapped);
     } catch (error: unknown) {
@@ -248,6 +251,7 @@ export class FirebaseClientManager {
         isAnonymous: false,
       };
       FirebaseClientManager._currentUser = mapped;
+      FirebaseClientManager._bindLocalCacheToUser(mapped.uid);
       FirebaseClientManager._notify();
       return right(mapped);
     } catch (error: unknown) {
@@ -272,6 +276,7 @@ export class FirebaseClientManager {
         isAnonymous: true,
       };
       FirebaseClientManager._currentUser = mapped;
+      FirebaseClientManager._bindLocalCacheToUser(mapped.uid);
       FirebaseClientManager._notify();
       return right(mapped);
     } catch {
@@ -288,7 +293,7 @@ export class FirebaseClientManager {
     const { auth } = FirebaseClientManager._ensureInitialized();
     await signOut(auth);
     FirebaseClientManager._currentUser = null;
-    FirebaseClientManager._clearLocalCache();
+    FirebaseClientManager._bindLocalCacheToUser(null);
     FirebaseClientManager._notify();
   }
 
@@ -393,7 +398,9 @@ export class FirebaseClientManager {
         const key = window.localStorage.key(i);
         if (key?.startsWith(LOCAL_CACHE_PREFIX)) keys.push(key);
       }
-      for (const key of keys) window.localStorage.removeItem(key);
+      for (const key of [...keys, ...LEGACY_PERSONAL_KEYS]) {
+        window.localStorage.removeItem(key);
+      }
     } catch {
       // Armazenamento bloqueado: nada a limpar.
     }

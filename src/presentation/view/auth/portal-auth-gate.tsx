@@ -7,7 +7,7 @@
  */
 
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { FirebaseClientManager, type NexoAuthUser } from '@/core';
 
 type GateState =
@@ -47,5 +47,7 @@ export function PortalAuthGate({ children }: { readonly children: ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  // A chave pelo uid monta o portal de novo quando a conta muda: nenhum estado
+  // em memória da conta anterior sobrevive.
+  return <Fragment key={gate.user.uid}>{children}</Fragment>;
 }

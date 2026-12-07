@@ -83,6 +83,7 @@ describe('cópia local presa ao uid dono', () => {
     bind('uid-a');
     store.set('nexo_finance_transactions_v3', '[{"id":"t1"}]');
     store.set('nexo_theme', 'dark');
+    store.set('nexo_kyc_profile_v1', '{"taxId":"123"}');
 
     bind('uid-a');
     expect(store.get('nexo_finance_transactions_v3')).toBe('[{"id":"t1"}]');
@@ -91,6 +92,7 @@ describe('cópia local presa ao uid dono', () => {
     expect(store.has('nexo_finance_transactions_v3')).toBe(false);
     expect(store.get('nexo_finance_owner_uid')).toBe('uid-b');
     expect(store.get('nexo_theme')).toBe('dark');
+    expect(store.has('nexo_kyc_profile_v1')).toBe(false);
 
     store.set('nexo_finance_transactions_v3', '[{"id":"t2"}]');
     bind(null);
