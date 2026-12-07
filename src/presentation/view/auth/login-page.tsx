@@ -15,6 +15,13 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { FirebaseClientManager } from '@/core';
+import { safePortalPath } from '@/core/config/deployment';
+
+/** Volta para a aba do portal que pediu o login (`?next=`), só se for caminho interno. */
+function portalDestination(): string {
+  if (typeof window === 'undefined') return '/portal';
+  return safePortalPath(new URLSearchParams(window.location.search).get('next'));
+}
 import { FinanceLocalDataSourceImpl } from '@/data';
 import { NexoNavbar } from '../components/nexo-navbar';
 
@@ -182,7 +189,7 @@ export function LoginPage() {
   useEffect(() => {
     const unsub = FirebaseClientManager.subscribe((user) => {
       if (user) {
-        router.replace('/portal');
+        router.replace(portalDestination());
       }
     });
     return () => unsub();
@@ -278,7 +285,7 @@ export function LoginPage() {
 
     result.fold(
       (failure) => setErrorMsg(failure.message),
-      () => router.push('/portal'),
+      () => router.push(portalDestination()),
     );
   };
 
@@ -436,7 +443,7 @@ export function LoginPage() {
       (failure) => setErrorMsg(failure.message),
       () => {
         localDs.resetToZero();
-        router.push('/portal');
+        router.push(portalDestination());
       },
     );
   };
@@ -492,8 +499,8 @@ export function LoginPage() {
                 <Building2 className="h-5 w-5 text-[#ff5500]" />
                 <h3 className="font-heading text-xs">Conta Real R$ 0,00</h3>
                 <p className="text-xs nexo-text-secondary">
-                  Sua conta é aberta sem nenhum dado fictício, integrada ao
-                  Asaas PIX BaaS e Cloud Firestore.
+                  Sua conta é aberta sem nenhum dado fictício, com PIX real e
+                  seus dados salvos na nuvem.
                 </p>
               </div>
             </div>

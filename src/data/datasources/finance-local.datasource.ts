@@ -440,12 +440,16 @@ export class FinanceLocalDataSourceImpl implements IFinanceLocalDataSource {
     if (!this._hasBrowserStorage()) {
       return false;
     }
-    const cloudSnap =
-      await FirebaseClientManager.loadUserSnapshotFromFirestore();
-    if (!cloudSnap) {
+    const loaded = await FirebaseClientManager.loadUserSnapshotFromFirestore();
+    if (loaded.status === 'error') {
+      // Falha de rede ou permissão: mantém a nuvem intacta e tenta de novo depois.
+      return false;
+    }
+    if (loaded.status === 'missing') {
       this.resetToZero();
       return true;
     }
+    const cloudSnap = loaded.snapshot;
 
     const filterRealRecords = (items: readonly unknown[] | undefined) => {
       if (!Array.isArray(items)) return [];

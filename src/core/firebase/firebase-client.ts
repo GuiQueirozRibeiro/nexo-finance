@@ -24,7 +24,13 @@ import {
   getFirestore,
   setDoc,
 } from 'firebase/firestore';
-import { type Either, type Failure, NetworkFailure, left, right } from '../index';
+import {
+  type Either,
+  type Failure,
+  NetworkFailure,
+  left,
+  right,
+} from '../index';
 
 export interface NexoAuthUser {
   readonly uid: string;
@@ -45,13 +51,28 @@ export interface FirestoreUserFinanceSnapshot {
 
 export type AuthStateListener = (user: NexoAuthUser | null) => void;
 
+/**
+ * Resultado da leitura do snapshot na nuvem. `error` (rede, permissão) é
+ * diferente de `missing` (primeiro login): só no segundo caso o app pode criar
+ * o documento vazio. Tratar erro como "não existe" apagaria os dados da nuvem.
+ */
+export type SnapshotLoadResult =
+  | {
+      readonly status: 'found';
+      readonly snapshot: FirestoreUserFinanceSnapshot;
+    }
+  | { readonly status: 'missing' }
+  | { readonly status: 'error' };
+
+/** Prefixo das tabelas guardadas no navegador; apagadas ao sair da conta. */
+const LOCAL_CACHE_PREFIX = 'nexo_finance_';
+
 const FIREBASE_CONFIG = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? '',
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ?? '',
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? '',
   storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ?? '',
-  messagingSenderId:
-    process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? '',
+  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? '',
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ?? '',
 } as const;
 
@@ -61,6 +82,8 @@ export class FirebaseClientManager {
   private static _db: Firestore | null = null;
   private static _currentUser: NexoAuthUser | null = null;
   private static _initialized = false;
+  /** Vira `true` quando o Firebase Auth termina de ler a sessão salva no navegador. */
+  private static _authResolved = false;
   private static readonly _listeners = new Set<AuthStateListener>();
 
   private constructor() {}
@@ -90,6 +113,7 @@ export class FirebaseClientManager {
         FirebaseClientManager._currentUser = fbUser
           ? FirebaseClientManager._mapUser(fbUser)
           : null;
+        FirebaseClientManager._authResolved = true;
         FirebaseClientManager._notify();
       });
     }
@@ -151,11 +175,25 @@ export class FirebaseClientManager {
       : { 'Content-Type': 'application/json' };
   }
 
+  /** `true` depois que o Firebase Auth leu a sessão salva (com ou sem usuário). */
+  public static isAuthResolved(): boolean {
+    return FirebaseClientManager._authResolved;
+  }
+
+  /**
+   * Assina mudanças de sessão. Se a sessão já foi lida (ex.: troca de aba no
+   * `/portal/*`, que monta a tela de novo), o assinante recebe o usuário atual
+   * na hora. Antes, ele só era avisado na próxima mudança e a tela ficava sem
+   * sessão e sem carregar o Firestore.
+   */
   public static subscribe(listener: AuthStateListener): () => void {
     if (typeof window !== 'undefined') {
       FirebaseClientManager._ensureInitialized();
     }
     FirebaseClientManager._listeners.add(listener);
+    if (FirebaseClientManager._authResolved) {
+      listener(FirebaseClientManager._currentUser);
+    }
     return () => {
       FirebaseClientManager._listeners.delete(listener);
     };
@@ -247,6 +285,7 @@ export class FirebaseClientManager {
     const { auth } = FirebaseClientManager._ensureInitialized();
     await signOut(auth);
     FirebaseClientManager._currentUser = null;
+    FirebaseClientManager._clearLocalCache();
     FirebaseClientManager._notify();
   }
 
@@ -326,9 +365,23 @@ export class FirebaseClientManager {
   /**
    * Carrega o snapshot financeiro completo do usuário no Cloud Firestore se existir.
    */
-  public static async loadUserSnapshotFromFirestore(): Promise<FirestoreUserFinanceSnapshot | null> {
+  /** Apaga a cópia local das tabelas, para o próximo usuário do navegador não ver dados de outro. */
+  private static _clearLocalCache(): void {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key?.startsWith(LOCAL_CACHE_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) window.localStorage.removeItem(key);
+    } catch {
+      // Armazenamento bloqueado: nada a limpar.
+    }
+  }
+
+  public static async loadUserSnapshotFromFirestore(): Promise<SnapshotLoadResult> {
     if (typeof window === 'undefined' || !FirebaseClientManager._currentUser) {
-      return null;
+      return { status: 'error' };
     }
     try {
       const { db } = FirebaseClientManager._ensureInitialized();
@@ -341,7 +394,7 @@ export class FirebaseClientManager {
       );
       const snap = await getDoc(ref);
       if (!snap.exists()) {
-        return null;
+        return { status: 'missing' };
       }
       const data = snap.data();
       if (
@@ -350,29 +403,33 @@ export class FirebaseClientManager {
         Array.isArray(data.transactions)
       ) {
         return {
-          accounts: data.accounts as readonly unknown[],
-          transactions: data.transactions as readonly unknown[],
-          creditCards: Array.isArray(data.creditCards)
-            ? (data.creditCards as readonly unknown[])
-            : undefined,
-          costCenters: Array.isArray(data.costCenters)
-            ? (data.costCenters as readonly unknown[])
-            : undefined,
-          subscriptions: Array.isArray(data.subscriptions)
-            ? (data.subscriptions as readonly unknown[])
-            : undefined,
-          pixKeys: Array.isArray(data.pixKeys)
-            ? (data.pixKeys as readonly unknown[])
-            : undefined,
-          updatedAtIso:
-            typeof data.updatedAtIso === 'string'
-              ? data.updatedAtIso
+          status: 'found',
+          snapshot: {
+            accounts: data.accounts as readonly unknown[],
+            transactions: data.transactions as readonly unknown[],
+            creditCards: Array.isArray(data.creditCards)
+              ? (data.creditCards as readonly unknown[])
               : undefined,
+            costCenters: Array.isArray(data.costCenters)
+              ? (data.costCenters as readonly unknown[])
+              : undefined,
+            subscriptions: Array.isArray(data.subscriptions)
+              ? (data.subscriptions as readonly unknown[])
+              : undefined,
+            pixKeys: Array.isArray(data.pixKeys)
+              ? (data.pixKeys as readonly unknown[])
+              : undefined,
+            updatedAtIso:
+              typeof data.updatedAtIso === 'string'
+                ? data.updatedAtIso
+                : undefined,
+          },
         };
       }
-      return null;
+      // Documento com formato inesperado: não sobrescrever a nuvem.
+      return { status: 'error' };
     } catch {
-      return null;
+      return { status: 'error' };
     }
   }
 
@@ -396,4 +453,3 @@ export class FirebaseClientManager {
     return 'Não foi possível concluir a autenticação no Firebase.';
   }
 }
-

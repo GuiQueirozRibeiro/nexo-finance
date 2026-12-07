@@ -10,6 +10,7 @@
  */
 
 import { AppFlavor } from '../enums/enums';
+import { IS_PRODUCTION_DEPLOYMENT } from './deployment';
 import { assertNever, type DeepReadonly } from '../types/advanced-types';
 
 export interface DevGatewayContract {
@@ -79,14 +80,9 @@ export class FlavorConfig {
   }
 
   private static _resolveInitialFlavor(): AppFlavor {
-    if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_APP_FLAVOR) {
-      const raw = process.env.NEXT_PUBLIC_APP_FLAVOR.toUpperCase();
-      if (raw === AppFlavor.PROD) {
-        return AppFlavor.PROD;
-      }
-    }
-    return AppFlavor.DEV;
+    return IS_PRODUCTION_DEPLOYMENT ? AppFlavor.PROD : AppFlavor.DEV;
   }
+
 
   public static get currentFlavor(): AppFlavor {
     return FlavorConfig._currentFlavor;

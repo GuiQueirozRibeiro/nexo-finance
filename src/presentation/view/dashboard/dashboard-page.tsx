@@ -10,7 +10,6 @@ import {
   ArrowUpRight,
   Building2,
   Check,
-  Cloud,
   Copy,
   CreditCard,
   Download,
@@ -31,9 +30,9 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
-  UserCheck,
   X,
 } from 'lucide-react';
+import { IS_PRODUCTION_DEPLOYMENT } from '@/core/config/deployment';
 import {
   AppFlavor,
   BRAZILIAN_BANKS,
@@ -68,8 +67,7 @@ const PluggyConnectWidget = dynamic(() => import('./pluggy-connect-widget'), {
 });
 
 /** Build de produção: o interruptor de ambiente do gateway PIX fica oculto. */
-const IS_PROD_BUILD =
-  (process.env.NEXT_PUBLIC_APP_FLAVOR ?? '').trim().toUpperCase() === 'PROD';
+const IS_PROD_BUILD = IS_PRODUCTION_DEPLOYMENT;
 
 export type PortalTab =
   | 'overview'
@@ -235,10 +233,6 @@ export function DashboardPage({
     InstitutionCode.ASAAS,
   );
 
-  // Estado Perfil / Configurações
-  const [profileNameInput, setProfileNameInput] = useState('');
-  const [profileStatusMsg, setProfileStatusMsg] = useState<string | null>(null);
-
   // Estado Pluggy Connect Widget Oficial (/api/connect-token)
   const [pluggyConnectToken, setPluggyConnectToken] = useState<string | null>(
     null,
@@ -246,8 +240,8 @@ export function DashboardPage({
   const [isGeneratingPluggyToken, setIsGeneratingPluggyToken] = useState(false);
   const [pluggyStatusMsg, setPluggyStatusMsg] = useState<string | null>(null);
 
-  // Estado Webhooks em Produção (Asaas PIX & Pluggy Open Finance)
-  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState<string | null>(null);
+  // Aviso do pedido de encerramento (ex.: saldo ainda na conta)
+  const [closureMsg, setClosureMsg] = useState<string | null>(null);
 
   // Estado Assistente & Busca
   const [searchText, setSearchText] = useState('');
@@ -257,9 +251,6 @@ export function DashboardPage({
     void viewModel.loadDashboard();
     const unsubAuth = FirebaseClientManager.subscribe((user) => {
       setAuthUser(user);
-      if (user?.displayName) {
-        setProfileNameInput(user.displayName);
-      }
       if (user && syncedUidRef.current !== user.uid) {
         syncedUidRef.current = user.uid;
         void viewModel.syncWithCloudFirestore();
@@ -795,7 +786,7 @@ NEWFILEVERSION:100
   const handleRequestAccountClosure = () => {
     const balance = state.accounts.reduce((sum, a) => sum + a.balance, 0);
     if (balance > 0) {
-      setProfileStatusMsg(
+      setClosureMsg(
         `Antes de encerrar, transfira o saldo restante (${formatCurrency(balance)}) para outra conta via PIX.`,
       );
       return;
@@ -805,35 +796,6 @@ NEWFILEVERSION:100
       `Olá,\n\nQuero encerrar minha conta Nexo.\nE-mail da conta: ${authUser?.email ?? ''}\nIdentificador: ${authUser?.uid ?? ''}\n`,
     );
     window.location.href = `mailto:${NEXO_CONTACT_EMAIL}?subject=${subject}&body=${body}`;
-  };
-
-  const handleSaveProfileName = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!profileNameInput.trim()) return;
-    const result =
-      await FirebaseClientManager.updateUserDisplayName(profileNameInput);
-    if (result.isRight()) {
-      setProfileStatusMsg(
-        'Nome atualizado com sucesso no Firebase Auth e Cloud Firestore!',
-      );
-    } else {
-      setProfileStatusMsg(result.value.toSummary());
-    }
-  };
-
-  const handleCopyWebhookEndpoint = async (path: string) => {
-    const origin =
-      typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://nexo.eximiatech.com.br';
-    const fullUrl = `${origin}${path}`;
-    try {
-      await navigator.clipboard.writeText(fullUrl);
-      setCopiedWebhookUrl(path);
-      setTimeout(() => setCopiedWebhookUrl(null), 2500);
-    } catch {
-      // Fallback
-    }
   };
 
   /** Leva a pergunta dos relatórios para a conversa com o assistente. */
@@ -921,7 +883,7 @@ NEWFILEVERSION:100
       <NexoNavbar />
 
       <main className="mx-auto w-full max-w-7xl 2xl:max-w-[1920px] flex-1 px-4 sm:px-8 lg:px-12 xl:px-16 py-8 sm:py-10 space-y-8">
-        {/* TOPO ESTILO NUBANK: Saudação + Status Cloud Firestore + Controles discretos */}
+        {/* TOPO: saudação, situação da conta e controles discretos */}
         <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <p className="text-xs nexo-text-muted mb-0.5 flex items-center gap-1.5">
@@ -930,11 +892,11 @@ NEWFILEVERSION:100
                   authUser ? 'bg-[#ff5500]' : 'bg-zinc-500'
                 }`}
               />
-              {authUser
-                ? state.isCloudSyncing
-                  ? 'Sincronizando 6 tabelas com Cloud Firestore...'
-                  : `Salvo no Cloud Firestore (${authUser.email ?? 'Conta Conectada'})`
-                : 'Sessão Local • Entre no Firebase para salvar na nuvem'}
+              {state.isCloudSyncing
+                ? 'Atualizando seus dados...'
+                : authUser?.isAnonymous
+                  ? 'Conta de demonstração'
+                  : `Conectado como ${authUser?.email ?? 'sua conta'}`}
             </p>
             <h1 className="font-heading text-xl sm:text-2xl tracking-tight">
               Olá, {userName}
@@ -974,7 +936,7 @@ NEWFILEVERSION:100
 
             <Link
               href="/portal/configuracoes"
-              title="Configurações, Perfil Firebase e Tokens"
+              title="Configurações"
               className="flex h-9 w-9 items-center justify-center rounded-full nexo-card nexo-text-secondary hover:text-[#ff5500] transition-colors"
             >
               <Settings className="h-4 w-4" />
@@ -983,7 +945,7 @@ NEWFILEVERSION:100
             <button
               type="button"
               onClick={() => void viewModel.syncWithCloudFirestore()}
-              title="Sincronizar e Atualizar Saldo em Tempo Real"
+              title="Atualizar dados"
               className="flex h-9 w-9 items-center justify-center rounded-full nexo-card nexo-text-secondary hover:text-[#ff5500] transition-colors"
             >
               <RefreshCw
@@ -1361,8 +1323,7 @@ NEWFILEVERSION:100
                   Tabela de Lançamentos e Conciliação Multi-Banco
                 </h2>
                 <p className="text-xs nexo-text-muted">
-                  Livro-razão sincronizado em tempo real com localStorage e
-                  Cloud Firestore.
+                  Lançamentos de todas as contas, salvos na sua conta Nexo.
                 </p>
               </div>
 
@@ -1693,7 +1654,7 @@ NEWFILEVERSION:100
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#ff5500] px-4 py-2 text-xs font-medium text-white"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Sincronizar via Open Finance (/api/open-finance/sync)</span>
+                  <span>Sincronizar via Open Finance</span>
                 </button>
 
                 <button
@@ -2164,7 +2125,7 @@ NEWFILEVERSION:100
                   Cobrar via QR Code EMV
                 </h3>
                 <p className="text-xs nexo-text-secondary">
-                  Gere código Copia e Cola BR Code pelo gateway Asaas BaaS.
+                  Gere um código PIX Copia e Cola para receber.
                 </p>
               </button>
 
@@ -2310,321 +2271,12 @@ NEWFILEVERSION:100
         )}
 
         {/* =================================================================
-            TELA 10: CONFIGURAÇÕES, PERFIL FIREBASE E INTEGRAÇÕES (/portal/configuracoes)
+            TELA 10: CONFIGURAÇÕES (/portal/configuracoes)
+            Só o que é do cliente: limites PIX, notificações e encerramento.
+            Detalhes técnicos ficam em /arquitetura e /arquitetura-angular.
            ================================================================= */}
         {activeTab === 'settings' && (
           <div className="space-y-6">
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs uppercase tracking-wider text-[#ff5500] font-medium block mb-1">
-                    Autenticação e Nuvem
-                  </span>
-                  <h2 className="font-heading text-xl">
-                    Perfil Firebase e Cloud Firestore
-                  </h2>
-                  <p className="text-xs nexo-text-secondary mt-1">
-                    Projeto ativo: <code>nexo-eximiatech</code> (região{' '}
-                    <code>southamerica-east1</code> / São Paulo).
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void viewModel.syncWithCloudFirestore()}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#ff5500] px-4 py-2.5 text-xs font-medium text-white"
-                >
-                  <Cloud className="h-4 w-4" />
-                  <span>Sincronizar 6 Tabelas com Firestore</span>
-                </button>
-              </div>
-
-              {authUser ? (
-                <form
-                  onSubmit={(e) => void handleSaveProfileName(e)}
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-[var(--border-subtle)]"
-                >
-                  <div>
-                    <label className="block text-xs nexo-text-muted mb-1">
-                      UID do Usuário (Firebase Auth)
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={authUser.uid}
-                      className="w-full rounded-2xl nexo-elevated px-4 py-2.5 text-xs font-mono nexo-text-secondary"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs nexo-text-muted mb-1">
-                      E-mail Autenticado
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={authUser.email ?? 'Sessão Anônima Demo'}
-                      className="w-full rounded-2xl nexo-elevated px-4 py-2.5 text-xs nexo-text-secondary"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs nexo-text-muted mb-1">
-                      Nome de Exibição (Salvo no Firebase)
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={profileNameInput}
-                        onChange={(e) => setProfileNameInput(e.target.value)}
-                        placeholder="Seu nome"
-                        className="flex-1 rounded-2xl nexo-elevated px-4 py-2.5 text-xs focus:outline-none focus:border-[#ff5500]"
-                      />
-                      <button
-                        type="submit"
-                        className="rounded-2xl bg-[#ff5500] px-4 py-2.5 text-xs font-medium text-white"
-                      >
-                        Salvar
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              ) : (
-                <div className="rounded-2xl nexo-elevated p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-3 text-xs">
-                    <UserCheck className="h-4 w-4 text-[#ff5500]" />
-                    <span>
-                      Você está usando o armazenamento local. Entre com sua
-                      conta para sincronizar no Cloud Firestore.
-                    </span>
-                  </div>
-                  <Link
-                    href="/login"
-                    className="rounded-full bg-[#ff5500] px-4 py-2 text-xs font-medium text-white"
-                  >
-                    Fazer Login
-                  </Link>
-                </div>
-              )}
-
-              {profileStatusMsg && (
-                <p className="text-xs text-[#ff5500] font-medium">
-                  {profileStatusMsg}
-                </p>
-              )}
-            </section>
-
-            {/* DIAGNÓSTICO DE INTEGRAÇÕES E CHAVES DE AMBIENTE (VERCEL) */}
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-5">
-              <div>
-                <h3 className="font-heading text-base">
-                  Status dos Gateways e Variáveis de Ambiente
-                </h3>
-                <p className="text-xs nexo-text-muted">
-                  Diagnóstico das integrações BaaS, Open Finance e banco em
-                  nuvem.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Firebase Auth e Firestore
-                    </span>
-                    <ShieldCheck className="h-4 w-4 text-[#ff5500]" />
-                  </div>
-                  <p className="nexo-text-secondary">
-                    Projeto <code>nexo-eximiatech</code> conectado e ativo.
-                    Documento: <code>users/&#123;uid&#125;/finance/snapshot</code>
-                    .
-                  </p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Asaas PIX BaaS (/api/asaas/pix)
-                    </span>
-                    <KeyRound className="h-4 w-4 text-[#ff5500]" />
-                  </div>
-                  <p className="nexo-text-secondary">
-                    Variável na Vercel: <code>ASAAS_API_KEY</code> e{' '}
-                    <code>ASAAS_BASE_URL</code>. Opera com chave de produção oficial.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Open Finance (/api/open-finance/sync)
-                    </span>
-                    <Building2 className="h-4 w-4 text-[#ff5500]" />
-                  </div>
-                  <p className="nexo-text-secondary">
-                    Integrado ao Pluggy Connect oficial com emissão de token via{' '}
-                    <code>/api/connect-token</code>.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={handleExportOfx}
-                  className="inline-flex items-center gap-2 rounded-full nexo-elevated px-4 py-2.5 text-xs font-medium hover:text-[#ff5500] transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5 text-[#ff5500]" />
-                  <span>Exportar Extrato OFX (Padrão Contábil / ERP)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="inline-flex items-center gap-2 rounded-full nexo-elevated px-4 py-2.5 text-xs font-medium hover:text-[#ff5500] transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Exportar Extrato CSV</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleExportFullBackupJson}
-                  className="inline-flex items-center gap-2 rounded-full nexo-elevated px-4 py-2.5 text-xs font-medium hover:text-[#ff5500] transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Portabilidade de Dados LGPD (JSON)</span>
-                </button>
-              </div>
-            </section>
-
-            {/* WEBHOOKS EM PRODUÇÃO (ASAAS PIX E PLUGGY OPEN FINANCE) + BFF MOBILE */}
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs uppercase tracking-wider text-[#ff5500] font-medium block mb-1">
-                    Eventos Push em Tempo Real e BFF Multiplataforma
-                  </span>
-                  <h3 className="font-heading text-lg">
-                    Webhooks em Produção (Asaas PIX e Pluggy Open Finance)
-                  </h3>
-                  <p className="text-xs nexo-text-secondary mt-1">
-                    Endpoints ativos com trava de idempotência e conferência cruzada (Double-Check) para liquidação instantânea de PIX e atualização de saldo noturna.
-                  </p>
-                </div>
-                <div className="inline-flex items-center gap-2 rounded-full bg-[#ff5500]/10 text-[#ff5500] px-3.5 py-1.5 text-xs font-medium">
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>3 Travas de Segurança Ativas</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                {/* Webhook Asaas */}
-                <div className="rounded-2xl nexo-elevated p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Webhook Asaas PIX
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopyWebhookEndpoint('/api/webhooks/asaas')
-                      }
-                      className="inline-flex items-center gap-1 rounded-full nexo-card px-2.5 py-1 text-[11px] hover:text-[#ff5500] transition-colors"
-                    >
-                      {copiedWebhookUrl === '/api/webhooks/asaas' ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#ff5500]" />
-                          <span>Copiado</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Copiar URL</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p className="font-mono text-[11px] nexo-text-secondary break-all">
-                    https://nexo.eximiatech.com.br/api/webhooks/asaas
-                  </p>
-                  <p className="nexo-text-muted text-[11px]">
-                    Eventos: <code>PAYMENT_RECEIVED</code>,{' '}
-                    <code>PAYMENT_CONFIRMED</code> e <code>TRANSFER_DONE</code>.
-                    Header: <code>asaas-access-token</code>.
-                  </p>
-                </div>
-
-                {/* Webhook Pluggy */}
-                <div className="rounded-2xl nexo-elevated p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Webhook Pluggy Open Finance
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopyWebhookEndpoint('/api/webhooks/pluggy')
-                      }
-                      className="inline-flex items-center gap-1 rounded-full nexo-card px-2.5 py-1 text-[11px] hover:text-[#ff5500] transition-colors"
-                    >
-                      {copiedWebhookUrl === '/api/webhooks/pluggy' ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#ff5500]" />
-                          <span>Copiado</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Copiar URL</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p className="font-mono text-[11px] nexo-text-secondary break-all">
-                    https://nexo.eximiatech.com.br/api/webhooks/pluggy
-                  </p>
-                  <p className="nexo-text-muted text-[11px]">
-                    Eventos: <code>item/updated</code> e{' '}
-                    <code>transactions/created</code> (atualização de saldo noturna).
-                  </p>
-                </div>
-
-                {/* Gateway BFF Mobile & Angular */}
-                <div className="rounded-2xl nexo-elevated p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-heading text-xs">
-                      Gateway BFF (Mobile e Angular)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopyWebhookEndpoint('/api/v1/mobile')
-                      }
-                      className="inline-flex items-center gap-1 rounded-full nexo-card px-2.5 py-1 text-[11px] hover:text-[#ff5500] transition-colors"
-                    >
-                      {copiedWebhookUrl === '/api/v1/mobile' ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#ff5500]" />
-                          <span>Copiado</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Copiar URL</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p className="font-mono text-[11px] nexo-text-secondary break-all">
-                    https://nexo.eximiatech.com.br/api/v1/mobile
-                  </p>
-                  <p className="nexo-text-muted text-[11px]">
-                    API centralizada para o app React Native (<code>nexo-mobile</code>) e Portal Corporativo Angular com CORS ativo e zero segredos no cliente.
-                  </p>
-                </div>
-              </div>
-
-            </section>
-
             <PreferencesPanel authUser={authUser} />
 
             <section className="rounded-3xl nexo-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
@@ -2632,9 +2284,24 @@ NEWFILEVERSION:100
                 <h3 className="font-heading text-base">Encerrar a conta</h3>
                 <p className="nexo-text-secondary mt-1 max-w-2xl">
                   O encerramento é feito pelo atendimento: a conta precisa estar com saldo zerado e o pedido é
-                  conferido antes da exclusão dos seus dados.
+                  conferido antes da exclusão dos seus dados. Antes de pedir, você pode baixar uma cópia dos
+                  seus dados (LGPD).
                 </p>
+                {closureMsg && (
+                  <p className="mt-2 text-xs font-medium text-[#ff5500]" role="alert">
+                    {closureMsg}
+                  </p>
+                )}
               </div>
+              <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={handleExportFullBackupJson}
+                className="inline-flex items-center gap-2 rounded-full nexo-elevated px-4 py-2 text-xs font-medium hover:text-[#ff5500] transition-colors"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Baixar meus dados</span>
+              </button>
               <button
                 type="button"
                 onClick={handleRequestAccountClosure}
@@ -2643,21 +2310,11 @@ NEWFILEVERSION:100
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Solicitar encerramento</span>
               </button>
+              </div>
             </section>
           </div>
         )}
 
-        {!authUser && (
-          <div className="text-center pt-2">
-            <Link
-              href="/login"
-              className="text-xs nexo-text-secondary hover:text-[#ff5500] transition-colors"
-            >
-              Deseja salvar seus lançamentos no Cloud Firestore? Entre na sua
-              conta →
-            </Link>
-          </div>
-        )}
 
         {/* =====================================================================
             SEÇÃO INLINE: PLUGGY CONNECT OFICIAL (SEM MODAL / FLUXO NATURAL)
@@ -2686,8 +2343,8 @@ NEWFILEVERSION:100
               </button>
             </div>
 
-            {/* Aviso Sandbox vs Produção */}
-            {pluggyConnectToken && (
+            {/* Aviso do ambiente de teste da Pluggy: nunca aparece em produção */}
+            {pluggyConnectToken && !IS_PROD_BUILD && (
               <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs space-y-1.5">
                 <p className="font-semibold text-amber-500 flex items-center gap-2">
                   <span>⚡</span>
@@ -2717,7 +2374,7 @@ NEWFILEVERSION:100
               <>
                 <PluggyConnectWidget
                   connectToken={pluggyConnectToken}
-                  includeSandbox
+                  includeSandbox={!IS_PROD_BUILD}
                   onItemConnected={(itemId) => void handlePluggySuccess(itemId)}
                   onClose={() => setPluggyConnectToken(null)}
                   onError={(message) => setPluggyStatusMsg(message)}
@@ -2812,7 +2469,7 @@ NEWFILEVERSION:100
                         Quanto você quer transferir?
                       </h3>
                       <p className="text-xs nexo-text-secondary">
-                        Saldo disponível na Nexo Conta Digital (Asaas BaaS):{' '}
+                        Saldo disponível na sua conta Nexo:{' '}
                         <strong className="text-foreground">
                           {formatCurrency(
                             state.accounts.find(
