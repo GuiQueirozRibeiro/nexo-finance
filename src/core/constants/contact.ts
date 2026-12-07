@@ -15,10 +15,10 @@ export const NEXO_NO_REPLY_SENDER = 'Nexo Finance <nao-responda@eximiatech.com.b
 export const NEXO_RESPONSIBLE = {
   brand: 'Exímia Tech',
   name: 'Guilherme Queiroz Ribeiro',
-  kind: 'Microempreendedor Individual (MEI)',
+  kind: 'microempreendedor individual (MEI)',
   cnpj: '59.537.635/0001-75',
   city: 'Brasília/DF',
 } as const;
 
 /** Linha curta de identificação, para rodapés e textos legais. */
-export const NEXO_RESPONSIBLE_LINE = `${NEXO_RESPONSIBLE.name} (${NEXO_RESPONSIBLE.kind}), CNPJ ${NEXO_RESPONSIBLE.cnpj}, ${NEXO_RESPONSIBLE.city}`;
+export const NEXO_RESPONSIBLE_LINE = `${NEXO_RESPONSIBLE.name}, ${NEXO_RESPONSIBLE.kind}, CNPJ ${NEXO_RESPONSIBLE.cnpj}, ${NEXO_RESPONSIBLE.city}`;
