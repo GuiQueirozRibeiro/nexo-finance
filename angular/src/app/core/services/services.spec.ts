@@ -6,6 +6,7 @@ import { PixKeyValidator } from '@nexo/domain/entities/pix-operation.entity';
 import { DEMO_STATEMENT } from '../data/demo-fixtures';
 import { CONSOLE_ROLE_RESOLVER } from '../config/console-role-resolver';
 import type { NexoRole } from '../models/rbac';
+import { AuditTrailService } from './audit-trail.service';
 import { AuthService, NO_CONSOLE_ROLE_MESSAGE } from './auth.service';
 import { BankingApiService } from './banking-api.service';
 import { FinanceStoreService } from './finance-store.service';
@@ -89,6 +90,28 @@ describe('serviços do console', () => {
       { perTransferLimitBrl: 5_000, knownCounterparts: new Set(['']) },
     );
     expect(reasons).toContain('Contraparte sem identificação');
+  });
+
+  it('FinanceStoreService: troca de usuário limpa dados, trilha local e carga em andamento', async () => {
+    const auth = TestBed.inject(AuthService);
+    auth.startDemo('admin_banco');
+    const store = TestBed.inject(FinanceStoreService);
+    const audit = TestBed.inject(AuditTrailService);
+    TestBed.tick();
+    store.load();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.state()).toBe('ready');
+    audit.recordSecurity('evento-do-primeiro-usuario');
+
+    store.load(); // carga em andamento no momento da troca
+    auth.startDemo('operador_tesouraria');
+    TestBed.tick();
+    expect(store.statement()).toBeNull();
+    expect(audit.entries().some((e) => e.action === 'evento-do-primeiro-usuario')).toBe(false);
+
+    await new Promise((r) => setTimeout(r, 300));
+    expect(store.statement()).toBeNull(); // resposta atrasada descartada
+    expect(store.state()).toBe('idle');
   });
 
   it('FinanceStoreService calcula KPIs com computed()', async () => {
