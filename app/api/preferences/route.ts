@@ -11,6 +11,8 @@ import { readRequestContext, recordAudit } from '@/server/audit/audit-log';
 import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
 import { loadTransferLimitConfig } from '@/server/pix/transfer-policy';
 import { getPreferencesStore } from '@/server/preferences/preferences-store';
+import { PUSH_TEMPLATES } from '@/server/push/expo-push';
+import { notifyUsers } from '@/server/push/notify-users';
 import {
   type StoredPreferences,
   parsePreferencesInput,
@@ -78,15 +80,23 @@ export async function PUT(request: Request): Promise<NextResponse> {
   const store = getPreferencesStore();
   const now = new Date();
   let next: StoredPreferences;
+  let raiseNewlyScheduled = false;
   try {
     const current = await store.get(auth.user.uid, now);
     next = updatePreferences(current, input.value, now);
     await store.set(auth.user.uid, next);
+    raiseNewlyScheduled =
+      (next.pendingDay !== null && JSON.stringify(next.pendingDay) !== JSON.stringify(current.pendingDay)) ||
+      (next.pendingNight !== null && JSON.stringify(next.pendingNight) !== JSON.stringify(current.pendingNight));
   } catch {
     return jsonError('Não foi possível salvar suas preferências agora.', 503);
   }
 
   const context = readRequestContext(request);
+  if (raiseNewlyScheduled) {
+    const uid = auth.user.uid;
+    after(() => notifyUsers([uid], PUSH_TEMPLATES.limitRaiseScheduled()));
+  }
   after(() =>
     recordAudit({
       ...context,

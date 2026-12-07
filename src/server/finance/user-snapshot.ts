@@ -6,15 +6,62 @@
  * e o BFF não precisa de service account para isso.
  */
 
-import { BankAccountModel, TransactionModel } from '@/data';
+import { BankAccountModel, LEGACY_SYNTHETIC_IDS, TransactionModel } from '@/data';
 import type { BankAccount, Transaction } from '@/domain';
 import { isPlainRecord } from '@/core';
 import type { AuthenticatedUser } from '@/server/auth/firebase-token-verifier';
+
+export interface SnapshotCreditCard {
+  readonly id: string;
+  readonly cardName: string;
+  readonly institution: string;
+  readonly lastFourDigits: string;
+  readonly brand: string;
+  readonly usedAmount: number;
+  readonly totalLimit: number;
+  readonly closingDay: number;
+  readonly dueDay: number;
+  readonly invoiceStatus: 'OPEN' | 'CLOSED' | 'PAID';
+}
 
 export interface UserFinanceData {
   readonly accounts: readonly BankAccount[];
   readonly transactions: readonly Transaction[];
   readonly updatedAtIso: string | null;
+  /** Cartões cadastrados no portal. Ausente em dados antigos. */
+  readonly creditCards?: readonly SnapshotCreditCard[];
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Cartões do snapshot (`CreditCardAccount.toProps()`), sem os de demonstração. */
+export function parseSnapshotCreditCards(raw: unknown): SnapshotCreditCard[] {
+  if (!Array.isArray(raw)) return [];
+  const cards: SnapshotCreditCard[] = [];
+  for (const item of raw) {
+    if (!isPlainRecord(item) || typeof item.id !== 'string' || LEGACY_SYNTHETIC_IDS.has(item.id)) {
+      continue;
+    }
+    const limits = Array.isArray(item.limits) ? item.limits : [];
+    const day = (value: unknown) => Math.min(31, Math.max(1, Math.round(finiteOr(value, 1))));
+    const digits = typeof item.lastFourDigits === 'string' ? item.lastFourDigits.replace(/\D/g, '').slice(-4) : '';
+    cards.push({
+      id: item.id,
+      cardName: typeof item.cardName === 'string' && item.cardName.trim() ? item.cardName.trim() : 'Cartão',
+      institution: typeof item.institution === 'string' ? item.institution : '',
+      lastFourDigits: digits,
+      brand: typeof item.brand === 'string' ? item.brand : '',
+      usedAmount: Math.max(0, finiteOr(limits[0], 0)),
+      totalLimit: Math.max(0, finiteOr(limits[1], 0)),
+      closingDay: day(item.closingDay),
+      dueDay: day(item.dueDay),
+      invoiceStatus:
+        item.invoiceStatus === 'CLOSED' || item.invoiceStatus === 'PAID' ? item.invoiceStatus : 'OPEN',
+    });
+  }
+  return cards;
 }
 
 export type SnapshotResult =
@@ -79,6 +126,7 @@ export function parseFinanceSnapshot(doc: Record<string, unknown>): UserFinanceD
     accounts,
     transactions,
     updatedAtIso: typeof doc.updatedAtIso === 'string' ? doc.updatedAtIso : null,
+    creditCards: parseSnapshotCreditCards(doc.creditCards),
   };
 }
 
@@ -104,7 +152,7 @@ export async function loadUserFinanceData(
     if (res.status === 404) {
       return {
         ok: true,
-        data: { accounts: [], transactions: [], updatedAtIso: null },
+        data: { accounts: [], transactions: [], updatedAtIso: null, creditCards: [] },
       };
     }
     if (!res.ok) {

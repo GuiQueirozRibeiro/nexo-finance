@@ -51,7 +51,7 @@ const SUBS_STORAGE_KEY = 'nexo_finance_subs_v3';
 const PIXKEYS_STORAGE_KEY = 'nexo_finance_pixkeys_v3';
 
 // IDs sintéticos legados que nunca devem contaminar contas reais no navegador ou Firestore
-const LEGACY_SYNTHETIC_IDS = new Set<string>([
+export const LEGACY_SYNTHETIC_IDS: ReadonlySet<string> = new Set<string>([
   'acc-asaas-eximia',
   'acc-nubank-pf',
   'acc-itau-personnalite',

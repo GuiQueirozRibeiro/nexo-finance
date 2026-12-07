@@ -58,6 +58,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       user: { uid: auth.user.uid, email: auth.user.email },
       accounts,
       transactions,
+      creditCards: snapshot.data.creditCards ?? [],
       updatedAtIso: snapshot.data.updatedAtIso,
     },
     { headers: { 'Cache-Control': 'no-store' } },

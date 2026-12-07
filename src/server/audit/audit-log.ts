@@ -21,7 +21,8 @@ export type AuditAction =
   | 'payment.refused'
   | 'pix.charge.created'
   | 'admin.status.viewed'
-  | 'preferences.updated';
+  | 'preferences.updated'
+  | 'device.registered';
 
 export type AuditOutcome = 'success' | 'refused' | 'error';
 

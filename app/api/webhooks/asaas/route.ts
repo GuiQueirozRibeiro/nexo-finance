@@ -8,15 +8,30 @@
  *    (`PAYMENT_CONFIRMED` + `PAYMENT_RECEIVED`) jamais creditem ou debitem duas vezes.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import { globalWebhookEngine } from '@/domain';
 import { getAsaasConfig } from '@/server/asaas/asaas-client';
-import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
+import { authenticateRequest, parseUidList } from '@/server/auth/firebase-token-verifier';
+import { PUSH_TEMPLATES, type PushNotification } from '@/server/push/expo-push';
+import { notifyUsers } from '@/server/push/notify-users';
 import {
   authorizeWebhookSimulation,
   simulationWebhookEngine,
 } from '@/server/webhooks/simulation-guard';
+
+/** Alerta para os titulares da conta, ou `null` quando o evento não gera push. */
+function pushForSettlement(
+  eventName: string,
+  outcome: string,
+  amountBrl: number,
+): PushNotification | null {
+  if (outcome === 'ALREADY_PROCESSED') return null;
+  if (outcome === 'SETTLED_CREDIT') return PUSH_TEMPLATES.pixReceived(amountBrl);
+  if (eventName === 'TRANSFER_DONE') return PUSH_TEMPLATES.pixSent(amountBrl);
+  if (eventName === 'TRANSFER_FAILED') return PUSH_TEMPLATES.pixFailed(amountBrl);
+  return null;
+}
 
 const PAID_ASAAS_STATUSES = new Set([
   'RECEIVED',
@@ -172,6 +187,25 @@ export async function POST(request: Request): Promise<NextResponse> {
       description: parsed.description,
       verifiedWithRemoteApi,
     });
+
+    // Push aos titulares depois da resposta: o Asaas não espera o envio.
+    // A chave de idempotência do evento impede push repetido em reenvios.
+    const push = pushForSettlement(
+      parsed.eventName,
+      auditRecord.outcome,
+      confirmedValueBrl,
+    );
+    if (push) {
+      const notification = isInternalTest
+        ? { ...push, title: `[Teste] ${push.title}` }
+        : push;
+      const prefix = isInternalTest ? 'SIM' : 'LIVE';
+      after(() =>
+        notifyUsers(parseUidList(process.env.NEXO_TRANSFER_ALLOWED_UIDS), notification, {
+          dedupeKey: `${prefix}:${auditRecord.idempotencyKey}`,
+        }),
+      );
+    }
 
     return NextResponse.json({
       received: true,
