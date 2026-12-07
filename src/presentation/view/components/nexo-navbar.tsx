@@ -67,8 +67,8 @@ export function NexoNavbar() {
     { href: '/portal', label: 'Minha Conta' },
     { href: '/portal/pix', label: 'Central PIX' },
     { href: '/portal/contas', label: 'Open Finance' },
-    { href: '/portal/assistente', label: 'Relatórios IA' },
-    { href: '/arquitetura', label: 'Arquitetura TS' },
+    { href: '/portal/relatorios', label: 'Relatórios' },
+    { href: '/arquitetura', label: 'Arquitetura' },
   ] as const;
 
   const mobilePortalRoutes = [
@@ -79,7 +79,8 @@ export function NexoNavbar() {
     { href: '/portal/cartoes', label: 'Cartões e Faturas', icon: CreditCard },
     { href: '/portal/custos', label: 'Centros de Custo', icon: PieChart },
     { href: '/portal/assinaturas', label: 'Assinaturas', icon: Repeat },
-    { href: '/portal/assistente', label: 'Relatórios IA', icon: Sparkles },
+    { href: '/portal/relatorios', label: 'Relatórios', icon: PieChart },
+    { href: '/portal/assistente', label: 'Assistente IA', icon: Sparkles },
     { href: '/portal/configuracoes', label: 'Configurações', icon: Settings },
   ] as const;
 

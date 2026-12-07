@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
+  ExternalLink,
   FileCode,
   GitCompare,
   Layers,
@@ -272,6 +273,74 @@ export function ArchitecturePage() {
             Esta página documenta a engenharia do <strong>Nexo</strong>, conectando
             a arquitetura em 3 camadas do projeto de referência <code>pos/App_Nasa</code> aos{' '}
             <strong>16 itens avaliados na rubrica oficial</strong>.
+          </p>
+        </section>
+
+        {/* DISCIPLINA ANGULAR [26E4_3]: CONSOLE CORPORATIVO */}
+        <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-6" aria-labelledby="angular-console">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#ff5500] mb-2">
+                <Layers className="h-4 w-4" />
+                <span>PROJETO DE DISCIPLINA • APLICAÇÕES CORPORATIVAS COM ANGULAR [26E4_3]</span>
+              </div>
+              <h2 id="angular-console" className="font-heading text-xl sm:text-2xl mb-2">
+                Nexo Console em Angular 22
+              </h2>
+              <p className="text-sm nexo-text-secondary max-w-3xl leading-relaxed">
+                Console corporativo e de segurança bancária construído em Angular 22.3 dentro deste mesmo repositório
+                (<code>angular/</code>). Usa o mesmo servidor (BFF) e reaproveita o domínio TypeScript do portal.
+              </p>
+            </div>
+            <a
+              href="https://console.nexo.eximiatech.com.br"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full bg-[#ff5500] px-5 py-2.5 text-xs font-medium text-white shrink-0"
+            >
+              Abrir o console <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="rounded-2xl nexo-elevated p-4 space-y-2">
+              <h3 className="font-heading text-sm">Angular moderno</h3>
+              <ul className="space-y-1 nexo-text-secondary list-disc list-inside">
+                <li>Standalone, zoneless e Signals com <code>computed()</code></li>
+                <li><code>@if</code>, <code>@for</code> e <code>@switch</code></li>
+                <li>Reactive Forms tipados com validador assíncrono</li>
+                <li>Angular Material com o tema Nexo</li>
+                <li>Testes com Vitest (unitários e integração)</li>
+              </ul>
+            </div>
+            <div className="rounded-2xl nexo-elevated p-4 space-y-2">
+              <h3 className="font-heading text-sm">Segurança no cliente e no servidor</h3>
+              <ul className="space-y-1 nexo-text-secondary list-disc list-inside">
+                <li>Papel RBAC decidido no servidor (<code>/api/console/session</code>)</li>
+                <li><code>roleGuard</code> com CanMatch: sem papel, a tela nem é baixada</li>
+                <li>Interceptors de idempotência, correlação, erros e token</li>
+                <li>Token só para a origem exata do BFF; CORS em lista fechada</li>
+              </ul>
+            </div>
+            <div className="rounded-2xl nexo-elevated p-4 space-y-2">
+              <h3 className="font-heading text-sm">Domínio compartilhado</h3>
+              <ul className="space-y-1 nexo-text-secondary list-disc list-inside">
+                <li>
+                  <code>@nexo/domain</code> aponta para <code>src/domain</code> deste projeto
+                </li>
+                <li>
+                  O formulário PIX usa o mesmo <code>PixKeyValidator</code> do portal
+                </li>
+                <li>
+                  <code>src/core/kernel.ts</code> separa o núcleo puro do código de navegador e React
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <p className="text-xs nexo-text-muted">
+            Telas: login (Firebase ou demonstração), dashboard, PIX, extrato e comprovante, antifraude, auditoria e uma
+            página que mapeia os 16 itens da rubrica da disciplina (<code>/arquitetura-angular</code> no console).
           </p>
         </section>
 

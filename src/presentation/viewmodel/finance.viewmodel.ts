@@ -30,6 +30,12 @@ import {
   TransactionRepositoryImpl,
 } from '@/data';
 import {
+  type AssistantChatMessage,
+  AssistantChatDataSource,
+  type AssistantPixAction,
+  type AssistantStreamEvent,
+} from '@/data/datasources/assistant-chat.datasource';
+import {
   type BankAccount,
   type BankAccountProps,
   CostCenterBudget,
@@ -41,7 +47,6 @@ import {
   type DashboardSummary,
   ExecutePixTransferUseCase,
   GetDashboardSnapshotUseCase,
-  PierreFinancialEngine,
   type PixChargeEntity,
   type PixTransferReceipt,
   type PixTransferRequest,
@@ -59,10 +64,28 @@ import {
 
 export interface AssistantMessage {
   readonly id: string;
-  readonly sender: 'USER' | 'PIERRE_AI';
+  readonly sender: 'USER' | 'ASSISTANT';
   readonly text: string;
   readonly timestampIso: string;
+  /** `streaming` enquanto o Gemini responde; `error` quando a resposta falhou. */
+  readonly status: 'done' | 'streaming' | 'error';
+  /** Ferramenta que o modelo está consultando (ex.: gastos por categoria). */
+  readonly toolName?: string | null;
+  /** Proposta de PIX feita pelo assistente: só vira envio se o usuário confirmar. */
+  readonly pixProposal?: AssistantPixAction | null;
 }
+
+/** Cliente de streaming do assistente (trocado por um fake nos testes). */
+export interface AssistantChatClient {
+  streamReply(
+    messages: readonly AssistantChatMessage[],
+    onEvent: (event: AssistantStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
+
+export const ASSISTANT_OFFLINE_MESSAGE =
+  'Você está sem conexão com a internet. O assistente responde com seus dados reais no servidor e volta assim que a conexão voltar.';
 
 export interface FinanceViewState {
   readonly isLoading: boolean;
@@ -102,6 +125,7 @@ export class FinanceViewModel {
     private readonly _executePixTransfer: ExecutePixTransferUseCase,
     private readonly _resetSeedCallback?: () => void,
     localDataSource?: IFinanceLocalDataSource,
+    private readonly _assistantClient: AssistantChatClient | null = null,
   ) {
     this._localDataSource = localDataSource ?? new FinanceLocalDataSourceImpl();
     this._state = {
@@ -123,9 +147,10 @@ export class FinanceViewModel {
       assistantHistory: [
         {
           id: 'msg-welcome',
-          sender: 'PIERRE_AI',
-          text: 'Olá, Guilherme! Sou o assistente Nexo IA (inspirado no Pierre). Suas 6 tabelas financeiras (Contas Open Finance, Extrato, Cartões, Centros de Custo, Assinaturas e Chaves PIX) estão sincronizadas. Pergunte sobre "assinaturas", "cobranças duplicadas", "saldo" ou "maior gasto".',
+          sender: 'ASSISTANT',
+          text: 'Olá! Sou o assistente do Nexo. Respondo com base nos seus dados reais (contas, extrato, cartões, centros de custo e assinaturas). Pergunte, por exemplo, qual foi seu maior gasto do mês.',
           timestampIso: new Date().toISOString(),
+          status: 'done',
         },
       ],
     };
@@ -679,32 +704,99 @@ export class FinanceViewModel {
   // ASSISTENTE PIERRE IA, FLAVORS & RESTAURAÇÃO DE CENÁRIO
   // =========================================================================
 
-  public askAssistant(question: string): void {
-    const trimmed = question.trim();
-    if (!trimmed || !this._state.summary) return;
+  private _assistantAbort: AbortController | null = null;
 
+  public get isAssistantBusy(): boolean {
+    return this._state.assistantHistory.some((m) => m.status === 'streaming');
+  }
+
+  /**
+   * Envia a pergunta ao assistente real (`/api/assistant/chat`, Gemini).
+   * O servidor lê os dados financeiros do usuário no Firestore a partir do
+   * token; o cliente manda só a conversa. A resposta chega em streaming.
+   */
+  public async askAssistant(question: string): Promise<void> {
+    const trimmed = question.trim();
+    if (!trimmed || this.isAssistantBusy) return;
+
+    const now = Date.now();
     const userMsg: AssistantMessage = {
-      id: `user-${Date.now()}`,
+      id: `user-${now}`,
       sender: 'USER',
       text: trimmed,
-      timestampIso: new Date().toISOString(),
+      timestampIso: new Date(now).toISOString(),
+      status: 'done',
     };
-
-    const replyText = PierreFinancialEngine.answerNaturalLanguageQuery(
-      trimmed,
-      this._state.summary,
-      this._state.transactions,
-    );
-
-    const botMsg: AssistantMessage = {
-      id: `bot-${Date.now() + 1}`,
-      sender: 'PIERRE_AI',
-      text: replyText,
-      timestampIso: new Date().toISOString(),
-    };
+    const botId = `bot-${now}`;
+    const conversation: AssistantChatMessage[] = [...this._state.assistantHistory, userMsg]
+      .filter((m) => m.id !== 'msg-welcome' && m.status === 'done' && m.text.trim())
+      .map((m) => ({ role: m.sender === 'USER' ? 'user' : 'assistant', text: m.text }));
 
     this._emit({
-      assistantHistory: [...this._state.assistantHistory, userMsg, botMsg],
+      assistantHistory: [
+        ...this._state.assistantHistory,
+        userMsg,
+        { id: botId, sender: 'ASSISTANT', text: '', timestampIso: new Date(now).toISOString(), status: 'streaming', toolName: null },
+      ],
+    });
+
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (offline || !this._assistantClient) {
+      this._patchAssistantMessage(botId, {
+        status: 'error',
+        text: offline ? ASSISTANT_OFFLINE_MESSAGE : 'Assistente indisponível neste ambiente.',
+      });
+      return;
+    }
+
+    this._assistantAbort = new AbortController();
+    await this._assistantClient.streamReply(
+      conversation,
+      (event) => {
+        switch (event.type) {
+          case 'text': {
+            const current = this._state.assistantHistory.find((m) => m.id === botId);
+            this._patchAssistantMessage(botId, { text: `${current?.text ?? ''}${event.delta}`, toolName: null });
+            break;
+          }
+          case 'tool':
+            this._patchAssistantMessage(botId, { toolName: event.name });
+            break;
+          case 'action':
+            this._patchAssistantMessage(botId, { pixProposal: event.action });
+            break;
+          case 'error': {
+            const current = this._state.assistantHistory.find((m) => m.id === botId);
+            this._patchAssistantMessage(botId, {
+              status: 'error',
+              toolName: null,
+              text: current?.text ? `${current.text}\n\n${event.message}` : event.message,
+            });
+            break;
+          }
+          case 'done':
+            this._patchAssistantMessage(botId, { status: 'done', toolName: null });
+            break;
+        }
+      },
+      this._assistantAbort.signal,
+    );
+    this._assistantAbort = null;
+  }
+
+  /** Interrompe a resposta em andamento. */
+  public stopAssistant(): void {
+    this._assistantAbort?.abort();
+  }
+
+  public clearAssistantHistory(): void {
+    this.stopAssistant();
+    this._emit({ assistantHistory: this._state.assistantHistory.filter((m) => m.id === 'msg-welcome') });
+  }
+
+  private _patchAssistantMessage(id: string, patch: Partial<AssistantMessage>): void {
+    this._emit({
+      assistantHistory: this._state.assistantHistory.map((m) => (m.id === id ? { ...m, ...patch } : m)),
     });
   }
 
@@ -750,7 +842,9 @@ export class FinanceViewModel {
 /**
  * Fábrica de Injeção de Dependências (equivalente ao `app_module.dart` do App_Nasa).
  */
-export function createFinanceViewModel(): FinanceViewModel {
+export function createFinanceViewModel(
+  options: { readonly assistantClient?: AssistantChatClient | null } = {},
+): FinanceViewModel {
   const localDataSource = new FinanceLocalDataSourceImpl();
   const pixDataSource = new PixGatewayDataSourceImpl();
   const connectionChecker = new BrowserConnectionChecker();
@@ -778,5 +872,19 @@ export function createFinanceViewModel(): FinanceViewModel {
     new ExecutePixTransferUseCase(pixGatewayRepo, transactionRepo),
     () => localDataSource.resetToSeed(),
     localDataSource,
+    options.assistantClient !== undefined ? options.assistantClient : createBrowserAssistantClient(),
+  );
+}
+
+/** Cliente real: mesma origem do portal e token do Firebase em cada pedido. */
+function createBrowserAssistantClient(): AssistantChatClient | null {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+  return new AssistantChatDataSource(
+    '',
+    async () => {
+      const token = await FirebaseClientManager.getIdToken();
+      return token ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } : null;
+    },
+    (url, init) => fetch(url, init),
   );
 }

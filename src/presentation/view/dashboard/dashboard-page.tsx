@@ -4,10 +4,8 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import {
-  AlertTriangle,
   ArrowDownLeft,
   ArrowLeft,
-  ArrowRight,
   ArrowUpRight,
   Building2,
   Check,
@@ -51,13 +49,16 @@ import type {
   CardBrand,
   PixKeyType,
   TransactionType,
-  WebhookAuditRecord,
 } from '@/domain';
 import {
   type FinanceViewState,
   createFinanceViewModel,
 } from '@/presentation/viewmodel/finance.viewmodel';
+import type { AssistantPixAction } from '@/data/datasources/assistant-chat.datasource';
 import { CurrencyInput } from '../components/currency-input';
+import { AssistantPanel } from './assistant-panel';
+import { PreferencesPanel } from './preferences-panel';
+import { ReportsPanel } from './reports-panel';
 import { NexoNavbar } from '../components/nexo-navbar';
 
 export type PortalTab =
@@ -70,6 +71,7 @@ export type PortalTab =
   | 'subscriptions'
   | 'pix'
   | 'assistant'
+  | 'reports'
   | 'settings';
 
 type ActiveWizard =
@@ -85,8 +87,7 @@ type ActiveWizard =
   | 'new_cost_center'
   | 'cost_budget'
   | 'new_subscription'
-  | 'new_pix_key'
-  | 'assistant';
+  | 'new_pix_key';
 
 export interface DashboardPageProps {
   readonly initialTab?: PortalTab;
@@ -236,19 +237,9 @@ export function DashboardPage({
   const [pluggyStatusMsg, setPluggyStatusMsg] = useState<string | null>(null);
 
   // Estado Webhooks em Produção (Asaas PIX & Pluggy Open Finance)
-  const [webhookAuditLogs, setWebhookAuditLogs] = useState<
-    readonly WebhookAuditRecord[]
-  >([]);
-  const [lastWebhookPaymentId, setLastWebhookPaymentId] = useState<string>(
-    'pay_asaas_live_001',
-  );
-  const [webhookStatusFeedback, setWebhookStatusFeedback] = useState<
-    string | null
-  >(null);
   const [copiedWebhookUrl, setCopiedWebhookUrl] = useState<string | null>(null);
 
   // Estado Assistente & Busca
-  const [chatInput, setChatInput] = useState('');
   const [searchText, setSearchText] = useState('');
 
   useEffect(() => {
@@ -311,7 +302,7 @@ export function DashboardPage({
   }, [bankSearchQuery, selectedBankFilter]);
 
   const summary = state.summary;
-  const userName = authUser?.displayName ?? 'Guilherme';
+  const userName = authUser?.displayName ?? authUser?.email?.split('@')[0] ?? 'você';
 
   const financialHealthScore = useMemo(() => {
     if (!summary || (state.transactions.length === 0 && state.accounts.length === 0)) {
@@ -368,8 +359,6 @@ export function DashboardPage({
         return 'Cadastrar Chave PIX';
       case 'open_finance':
         return 'Gerenciar Conta Open Finance';
-      case 'assistant':
-        return 'Diagnóstico e Relatório Financeiro';
       default:
         return 'Fluxo Guiado Passo a Passo';
     }
@@ -789,28 +778,23 @@ NEWFILEVERSION:100
     URL.revokeObjectURL(url);
   };
 
-  const handleRequestAccountClosure = async () => {
-    const asaasAccount =
-      state.accounts.find((a) => a.institution === InstitutionCode.ASAAS) ??
-      state.accounts[0];
-    const balance = asaasAccount?.balance ?? 0;
-
+  /**
+   * Pedido de encerramento: confere o saldo e abre um e-mail ao atendimento.
+   * Nada é apagado pelo navegador; o pedido é tratado por uma pessoa.
+   */
+  const handleRequestAccountClosure = () => {
+    const balance = state.accounts.reduce((sum, a) => sum + a.balance, 0);
     if (balance > 0) {
-      alert(
-        `Não é possível encerrar conta com saldo positivo (${formatCurrency(balance)}).\n\nConforme a Resolução BACEN nº 2.025/1993, você deve transferir ou resgatar todo o saldo restante via PIX para outra instituição financeira antes de solicitar o encerramento.`,
+      setProfileStatusMsg(
+        `Antes de encerrar, transfira o saldo restante (${formatCurrency(balance)}) para outra conta via PIX.`,
       );
       return;
     }
-
-    if (
-      typeof window !== 'undefined' &&
-      window.confirm(
-        'Confirma a solicitação formal de encerramento da sua conta Nexo Bank?\n\nSuas chaves PIX DICT serão desvinculadas e o contrato de prestação de serviços será formalmente cancelado perante as normas regulatórias.',
-      )
-    ) {
-      await FirebaseClientManager.logout();
-      window.location.href = '/login';
-    }
+    const subject = encodeURIComponent('Pedido de encerramento de conta Nexo');
+    const body = encodeURIComponent(
+      `Olá,\n\nQuero encerrar minha conta Nexo.\nE-mail da conta: ${authUser?.email ?? ''}\nIdentificador: ${authUser?.uid ?? ''}\n`,
+    );
+    window.location.href = `mailto:atendimento@eximiatech.com.br?subject=${subject}&body=${body}`;
   };
 
   const handleSaveProfileName = async (e: FormEvent) => {
@@ -842,112 +826,32 @@ NEWFILEVERSION:100
     }
   };
 
-  const handleTriggerAsaasWebhookTest = async (replayDuplicate: boolean) => {
-    const stamp = new Date().toISOString().replace(/\D/g, '').slice(-8);
-    const paymentId = replayDuplicate
-      ? lastWebhookPaymentId
-      : `pay_asaas_${stamp}`;
-    if (!replayDuplicate) {
-      setLastWebhookPaymentId(paymentId);
-    }
-
-    try {
-      const res = await fetch('/api/webhooks/asaas', {
-        method: 'POST',
-        headers: {
-          ...(await FirebaseClientManager.buildApiHeaders()),
-          'x-nexo-webhook-simulation': 'true',
-        },
-        body: JSON.stringify({
-          event: replayDuplicate ? 'PAYMENT_CONFIRMED' : 'PAYMENT_RECEIVED',
-          payment: {
-            id: paymentId,
-            value: 250.0,
-            description: `Recebimento PIX Instantâneo Asaas (${paymentId})`,
-          },
-        }),
-      });
-
-      const data = (await res.json()) as {
-        readonly received?: boolean;
-        readonly audit?: WebhookAuditRecord;
-        readonly error?: string;
-      };
-
-      if (data.audit) {
-        setWebhookAuditLogs((prev) => [data.audit!, ...prev.slice(0, 9)]);
-        if (data.audit.outcome === 'SETTLED_CREDIT') {
-          await viewModel.addNewTransaction({
-            id: `tx-wh-${paymentId}`,
-            title: `PIX Recebido via Webhook Asaas (${paymentId})`,
-            amount: 250.0,
-            type: 'INCOME',
-            category: TransactionCategory.PIX,
-            institution: InstitutionCode.ASAAS,
-            dateIso: new Date().toISOString().slice(0, 10),
-          });
-          setWebhookStatusFeedback(
-            `Webhook Asaas liquidado: +R$ 250,00 creditado no extrato e sincronizado no Firestore (${paymentId}).`,
-          );
-        } else if (data.audit.outcome === 'ALREADY_PROCESSED') {
-          setWebhookStatusFeedback(
-            `Trava de Idempotência ativada: o pagamento ${paymentId} já foi liquidado e NÃO duplicou saldo.`,
-          );
-        }
-      }
-    } catch {
-      setWebhookStatusFeedback(
-        'Não foi possível contatar o endpoint /api/webhooks/asaas.',
-      );
-    }
+  /** Leva a pergunta dos relatórios para a conversa com o assistente. */
+  const askAssistantFromReports = (question: string) => {
+    setActiveTab('assistant');
+    window.history.pushState(null, '', '/portal/assistente');
+    void viewModel.askAssistant(question);
   };
 
-  const handleTriggerPluggyWebhookTest = async () => {
-    const stamp = new Date().toISOString().replace(/\D/g, '').slice(-6);
-    const itemId = `item_pluggy_santander_${stamp}`;
-    try {
-      const res = await fetch('/api/webhooks/pluggy', {
-        method: 'POST',
-        headers: {
-          ...(await FirebaseClientManager.buildApiHeaders()),
-          'x-nexo-webhook-simulation': 'true',
-        },
-        body: JSON.stringify({
-          event: 'item/updated',
-          itemId,
-          eventId: `evt_${stamp}`,
-          balance: 14850.0,
-        }),
-      });
-
-      const data = (await res.json()) as {
-        readonly received?: boolean;
-        readonly audit?: WebhookAuditRecord;
-      };
-
-      if (data.audit) {
-        setWebhookAuditLogs((prev) => [data.audit!, ...prev.slice(0, 9)]);
-        if (selectedBank) {
-          await viewModel.syncInstitution(selectedBank.institution);
-        }
-        setWebhookStatusFeedback(
-          `Webhook Pluggy Open Finance processado: sincronização noturna de saldo executada (${itemId}).`,
-        );
-      }
-    } catch {
-      setWebhookStatusFeedback(
-        'Não foi possível contatar o endpoint /api/webhooks/pluggy.',
-      );
-    }
-  };
-
-  const handleAskAssistant = (e: FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim()) {
-      return;
-    }
-    viewModel.askAssistant(chatInput);
-    setChatInput('');
+  /**
+   * Proposta de PIX vinda do assistente: abre o fluxo de transferência já
+   * preenchido. O envio continua exigindo a confirmação do usuário e passa
+   * pelos limites do servidor.
+   */
+  const reviewAssistantPixProposal = (proposal: AssistantPixAction) => {
+    const key = proposal.pixKey.trim();
+    const digits = key.replace(/\D/g, '');
+    const type: PixKeyType = key.includes('@')
+      ? 'EMAIL'
+      : /^[\d.\-\s]+$/.test(key) && digits.length === 11
+        ? 'CPF'
+        : /^[\d()+\-\s]+$/.test(key) && digits.length >= 10
+          ? 'PHONE'
+          : 'RANDOM';
+    setPixTransferAmount(String(proposal.amountBrl));
+    setPixKeyType(type);
+    setPixKeyValue(key);
+    openWizard('transfer_pix');
   };
 
   const selectedBank =
@@ -993,11 +897,8 @@ NEWFILEVERSION:100
       href: '/portal/assinaturas',
     },
     { id: 'pix', label: 'Central PIX', href: '/portal/pix' },
-    {
-      id: 'assistant',
-      label: 'Relatórios e IA',
-      href: '/portal/assistente',
-    },
+    { id: 'reports', label: 'Relatórios', href: '/portal/relatorios' },
+    { id: 'assistant', label: 'Assistente IA', href: '/portal/assistente' },
     {
       id: 'settings',
       label: 'Configurações',
@@ -1261,13 +1162,12 @@ NEWFILEVERSION:100
                   },
                   {
                     id: 'assistant' as const,
-                    label: 'Relatórios IA',
+                    label: 'Assistente IA',
                     icon: Sparkles,
-                    isRoute: true,
                   },
                 ].map((action) => {
                   const Icon = action.icon;
-                  if ('isRoute' in action && action.isRoute) {
+                  if (action.id === 'assistant') {
                     return (
                       <Link
                         key={action.id}
@@ -1863,13 +1763,10 @@ NEWFILEVERSION:100
           <section className="rounded-3xl nexo-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="font-heading text-base">
-                  Tabela de Cartões de Crédito e Faturas Open Finance
-                </h2>
+                <h2 className="font-heading text-base">Cartões e faturas</h2>
                 <p className="text-xs nexo-text-muted">
-                  Limites modelados como tupla{' '}
-                  <code>CardLimitTuple = readonly [utilizado, limiteTotal]</code>
-                  .
+                  Cartões de outros bancos cadastrados por você. Lance compras, acompanhe a fatura e registre o
+                  pagamento. Os dados ficam salvos na sua conta, na nuvem.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1914,6 +1811,13 @@ NEWFILEVERSION:100
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {state.creditCards.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 px-3 text-center nexo-text-muted">
+                        Nenhum cartão cadastrado. Use “Novo Cartão” para acompanhar a fatura de um cartão de outro banco.
+                      </td>
+                    </tr>
+                  )}
                   {state.creditCards.map((card) => (
                     <tr key={card.id} className="hover:bg-white/[0.02]">
                       <td className="py-4 px-3">
@@ -1987,12 +1891,9 @@ NEWFILEVERSION:100
           <section className="rounded-3xl nexo-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="font-heading text-base">
-                  Tabela de Centros de Custo e Metas de Orçamento
-                </h2>
+                <h2 className="font-heading text-base">Centros de custo e metas</h2>
                 <p className="text-xs nexo-text-muted">
-                  Comparativo entre gasto realizado e tupla{' '}
-                  <code>BudgetThresholdTuple = [metaIdeal, tetoAlerta]</code>.
+                  Compare o gasto do mês com a meta ideal e o teto de alerta de cada centro.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2029,6 +1930,13 @@ NEWFILEVERSION:100
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {state.costCenters.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 px-3 text-center nexo-text-muted">
+                        Nenhum centro de custo. Crie um para comparar o gasto do mês com a sua meta.
+                      </td>
+                    </tr>
+                  )}
                   {state.costCenters.map((cc) => {
                     const spent = spentByCategory.get(cc.category) ?? 0;
                     const evaluation = cc.evaluateSpend(spent);
@@ -2111,9 +2019,7 @@ NEWFILEVERSION:100
           <section className="rounded-3xl nexo-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="font-heading text-base">
-                  Tabela de Assinaturas e Contratos Recorrentes
-                </h2>
+                <h2 className="font-heading text-base">Assinaturas e contratos recorrentes</h2>
                 <p className="text-xs nexo-text-muted">
                   Auditoria automática de cobranças mensais e impacto anual
                   projetado (12 meses).
@@ -2143,6 +2049,13 @@ NEWFILEVERSION:100
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {state.subscriptions.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 px-3 text-center nexo-text-muted">
+                        Nenhuma assinatura cadastrada. Registre as cobranças mensais para ver o impacto em 12 meses.
+                      </td>
+                    </tr>
+                  )}
                   {state.subscriptions.map((sub) => (
                     <tr key={sub.id} className="hover:bg-white/[0.02]">
                       <td className="py-4 px-3 font-medium text-sm">
@@ -2364,232 +2277,24 @@ NEWFILEVERSION:100
             TELA 9: RELATÓRIOS EXECUTIVOS E INTELIGÊNCIA ARTIFICIAL (/portal/assistente)
            ================================================================= */}
         {activeTab === 'assistant' && (
-          <div className="space-y-8">
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs uppercase tracking-wider text-[#ff5500] font-medium block mb-1">
-                    Motor Financeiro Inteligente Pierre
-                  </span>
-                  <h2 className="font-heading text-2xl">
-                    Relatórios e Diagnóstico IA
-                  </h2>
-                  <p className="text-xs nexo-text-muted mt-1 max-w-2xl">
-                    Auditoria analítica contínua consolidando todas as suas 4 contas Open Finance, faturas de cartão de crédito e orçamentos em tempo real.
-                  </p>
-                </div>
+          <AssistantPanel
+            viewModel={viewModel}
+            history={state.assistantHistory}
+            authUser={authUser}
+            onReviewPix={reviewAssistantPixProposal}
+          />
+        )}
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => viewModel.askAssistant('Faça um resumo executivo da minha saúde financeira hoje.')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#ff5500] px-4 py-2 text-xs font-medium text-white"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Diagnóstico Geral</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 4 CARDS DE INDICADORES EXECUTIVOS */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-4 border-t border-[var(--border-subtle)]">
-                <div className="rounded-2xl nexo-elevated p-4">
-                  <span className="text-xs nexo-text-muted block mb-1">Saúde Financeira</span>
-                  <p className="font-heading text-2xl text-[#ff5500]">96<span className="text-xs font-normal text-zinc-400">/100</span></p>
-                  <p className="text-[11px] nexo-text-secondary mt-1">Nível Excelente</p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4">
-                  <span className="text-xs nexo-text-muted block mb-1">Economia Projetada</span>
-                  <p className="font-heading text-2xl">+R$ 418,80</p>
-                  <p className="text-[11px] text-[#ff5500] mt-1">Duplicidade detectada</p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4">
-                  <span className="text-xs nexo-text-muted block mb-1">Comprometimento</span>
-                  <p className="font-heading text-2xl">28,4%</p>
-                  <p className="text-[11px] nexo-text-secondary mt-1">Margem saudável (&lt; 50%)</p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4">
-                  <span className="text-xs nexo-text-muted block mb-1">Reserva de Liquidez</span>
-                  <p className="font-heading text-2xl">7,4 meses</p>
-                  <p className="text-[11px] nexo-text-secondary mt-1">Cobertura de custos fixos</p>
-                </div>
-              </div>
-            </section>
-
-            {/* SEÇÃO DE ALERTAS E AUDITORIAS PIERRE */}
-            <section className="space-y-4">
-              <h3 className="font-heading text-base">Alertas e Oportunidades Identificadas pela IA</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {summary && summary.insights.map((ins) => (
-                  <div key={ins.id} className="rounded-3xl nexo-card p-5 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 text-[#ff5500] shrink-0" />
-                        <h4 className="font-medium text-xs text-[var(--text-primary)]">{ins.title}</h4>
-                      </div>
-                      <p className="text-xs nexo-text-secondary leading-relaxed">{ins.description}</p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => viewModel.askAssistant(`Como resolver o seguinte alerta: ${ins.title}?`)}
-                      className="inline-flex items-center gap-1.5 text-xs text-[#ff5500] font-medium hover:underline pt-2 border-t border-[var(--border-subtle)]"
-                    >
-                      <span>Auditar com a IA</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-
-                <div className="rounded-3xl nexo-card p-5 space-y-3 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-4 w-4 text-[#ff5500] shrink-0" />
-                      <h4 className="font-medium text-xs text-[var(--text-primary)]">Conciliação Automática Multi-Banco</h4>
-                    </div>
-                    <p className="text-xs nexo-text-secondary leading-relaxed">
-                      100% dos lançamentos entre Itaú, Nubank, Inter e Asaas foram conciliados sem inconsistência de saldo.
-                    </p>
-                  </div>
-
-                  <span className="text-xs nexo-text-muted pt-2 border-t border-[var(--border-subtle)]">
-                    Auditado pelo Pierre Engine
-                  </span>
-                </div>
-              </div>
-            </section>
-
-            {/* SEÇÃO DE ANÁLISE DE CENTROS DE CUSTO ESPAÇOSA */}
-            <section className="rounded-3xl nexo-card p-6 space-y-5">
-              <div>
-                <h3 className="font-heading text-base mb-1">Execução Orçamentária por Centro de Custo</h3>
-                <p className="text-xs nexo-text-muted">
-                  Comparativo entre o valor realizado no mês e o teto máximo de alerta configurado.
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {state.costCenters.map((cc) => {
-                  const spent = spentByCategory.get(cc.category) ?? 0;
-                  const evaluation = cc.evaluateSpend(spent);
-                  return (
-                    <div key={cc.id} className="rounded-2xl nexo-elevated p-4 space-y-2">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                        <div>
-                          <span className="font-medium text-sm block">{cc.costCenterName}</span>
-                          <span className="nexo-text-muted">{cc.responsibleArea} • {cc.categoryLabel}</span>
-                        </div>
-                        <div className="flex items-center gap-4 text-right">
-                          <div>
-                            <span className="nexo-text-muted block text-[11px]">Realizado / Teto</span>
-                            <span className="font-heading text-xs">
-                              {formatCurrency(spent, hideBalances)} / {formatCurrency(cc.maxAlertCeiling, hideBalances)}
-                            </span>
-                          </div>
-                          <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                            evaluation.status === 'EXCEEDED' || evaluation.status === 'NEAR_LIMIT'
-                              ? 'bg-[#ff5500]/15 text-[#ff5500]'
-                              : 'nexo-elevated'
-                          }`}>
-                            {evaluation.status === 'EXCEEDED' ? 'Acima do Teto' : evaluation.status === 'NEAR_LIMIT' ? 'Próximo do Teto' : 'Dentro da Meta'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/5 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${
-                            evaluation.status === 'EXCEEDED'
-                              ? 'bg-[#ff5500]'
-                              : evaluation.status === 'NEAR_LIMIT'
-                              ? 'bg-[#ff5500]/80'
-                              : 'bg-zinc-400 dark:bg-zinc-600'
-                          }`}
-                          style={{ width: `${Math.min(100, evaluation.usagePercentOfCeiling)}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* CONSOLE AMPLO E ELEGANTE DA IA PIERRE (TELA CHEIA) */}
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-heading text-base mb-1">Conversar com a Nexo IA</h3>
-                  <p className="text-xs nexo-text-muted">
-                    Faça perguntas em linguagem natural sobre qualquer métrica, saldo ou contrato.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-[#ff5500] animate-pulse" />
-                  <span className="text-xs text-[#ff5500] font-medium">Online</span>
-                </div>
-              </div>
-
-              {/* Histórico amplo de mensagens */}
-              <div className="space-y-3 min-h-[220px] max-h-[380px] overflow-y-auto pr-2">
-                {state.assistantHistory.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`rounded-2xl p-4 text-xs leading-relaxed max-w-2xl ${
-                      msg.sender === 'USER'
-                        ? 'bg-[#ff5500] text-white ml-auto'
-                        : 'nexo-elevated mr-auto border border-[var(--border-subtle)]'
-                    }`}
-                  >
-                    <div className="font-semibold text-[10px] uppercase tracking-wider mb-1 opacity-80">
-                      {msg.sender === 'USER' ? 'Você' : 'Nexo IA (Pierre Engine)'}
-                    </div>
-                    {msg.text}
-                  </div>
-                ))}
-              </div>
-
-              {/* Pílulas de perguntas rápidas */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--border-subtle)]">
-                {[
-                  'Qual meu maior gasto este mês?',
-                  'Tem cobrança duplicada?',
-                  'Quanto gastei com assinaturas?',
-                  'Qual meu saldo consolidado?',
-                  'Como estão meus centros de custo?',
-                ].map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => viewModel.askAssistant(q)}
-                    className="rounded-full nexo-elevated px-3.5 py-1.5 text-xs nexo-text-secondary hover:text-[#ff5500] hover:border-[#ff5500]/50 transition-colors"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
-
-              {/* Caixa de input */}
-              <form onSubmit={handleAskAssistant} className="flex gap-2">
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ex.: Analise minhas faturas deste mês ou verifique assinaturas..."
-                  className="flex-1 rounded-full nexo-elevated px-5 py-3 text-xs focus:outline-none focus:border-[#ff5500]"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-2 rounded-full bg-[#ff5500] px-6 py-3 text-xs font-medium text-white"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  <span>Perguntar</span>
-                </button>
-              </form>
-            </section>
-          </div>
+        {activeTab === 'reports' && (
+          <ReportsPanel
+            state={state}
+            healthScore={financialHealthScore}
+            spentByCategory={spentByCategory}
+            formatCurrency={(value) => formatCurrency(value, hideBalances)}
+            onAskAssistant={askAssistantFromReports}
+            onExportCsv={handleExportCsv}
+            onExportOfx={handleExportOfx}
+          />
         )}
 
         {/* =================================================================
@@ -2834,22 +2539,6 @@ NEWFILEVERSION:100
                     <code>PAYMENT_CONFIRMED</code> e <code>TRANSFER_DONE</code>.
                     Header: <code>asaas-access-token</code>.
                   </p>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleTriggerAsaasWebhookTest(false)}
-                      className="rounded-full bg-[#ff5500] px-3.5 py-2 text-[11px] font-medium text-white"
-                    >
-                      Testar PIX Recebido (+R$ 250,00)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleTriggerAsaasWebhookTest(true)}
-                      className="rounded-full nexo-card px-3 py-2 text-[11px] font-medium hover:text-[#ff5500] transition-colors"
-                    >
-                      Testar Trava Duplicidade
-                    </button>
-                  </div>
                 </div>
 
                 {/* Webhook Pluggy */}
@@ -2885,15 +2574,6 @@ NEWFILEVERSION:100
                     Eventos: <code>item/updated</code> e{' '}
                     <code>transactions/created</code> (atualização de saldo noturna).
                   </p>
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleTriggerPluggyWebhookTest()}
-                      className="rounded-full bg-[#ff5500] px-3.5 py-2 text-[11px] font-medium text-white"
-                    >
-                      Testar Sync Noturno Pluggy
-                    </button>
-                  </div>
                 </div>
 
                 {/* Gateway BFF Mobile & Angular */}
@@ -2931,106 +2611,26 @@ NEWFILEVERSION:100
                 </div>
               </div>
 
-              {webhookStatusFeedback && (
-                <div className="rounded-2xl border border-[#ff5500]/40 bg-[#ff5500]/10 p-3.5 text-xs font-medium">
-                  {webhookStatusFeedback}
-                </div>
-              )}
-
-              {webhookAuditLogs.length > 0 && (
-                <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-                  <span className="text-xs font-heading block">
-                    Log de Auditoria de Webhooks em Tempo Real
-                  </span>
-                  <div className="space-y-2">
-                    {webhookAuditLogs.map((log, idx) => (
-                      <div
-                        key={`${log.idempotencyKey}-${idx}`}
-                        className="rounded-2xl nexo-elevated p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <span className="font-mono font-medium text-[#ff5500]">
-                            [{log.provider}] {log.eventName}
-                          </span>
-                          <p className="nexo-text-secondary text-[11px]">
-                            {log.description}
-                          </p>
-                        </div>
-                        <span className="rounded-full nexo-card px-3 py-1 text-[11px] font-mono">
-                          {log.outcome}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </section>
 
-            {/* SEÇÃO SEGURANÇA BANCÁRIA E LIMITES OPERACIONAIS PIX (RESOLUÇÃO BCB Nº 142/2021) */}
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <span className="text-xs uppercase tracking-wider text-[#ff5500] font-medium block mb-1">
-                    Segurança e Conformidade Regulatória
-                  </span>
-                  <h3 className="font-heading text-lg">
-                    Limites Operacionais PIX (Resolução BCB nº 142/2021)
-                  </h3>
-                  <p className="text-xs nexo-text-secondary mt-1">
-                    Parâmetros de mitigação de risco e proteção antifraude auditados pelo Banco Central do Brasil.
-                  </p>
-                </div>
-                <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/10 text-emerald-500 px-3.5 py-1.5 text-xs font-medium">
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Conta Titular Ativa e Verificada</span>
-                </div>
-              </div>
+            <PreferencesPanel authUser={authUser} />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">Limite Diurno (06:00 às 20:00)</span>
-                    <span className="font-heading text-[#ff5500]">R$ 10.000,00</span>
-                  </div>
-                  <p className="nexo-text-secondary text-[11px]">
-                    Limite consolidado para transferências e pagamentos durante horário comercial.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">Limite Noturno (20:00 às 06:00)</span>
-                    <span className="font-heading text-[#ff5500]">R$ 1.000,00</span>
-                  </div>
-                  <p className="nexo-text-secondary text-[11px]">
-                    Proteção regulatória contra fraudes e coação noturna conforme normas do BACEN.
-                  </p>
-                </div>
-
-                <div className="rounded-2xl nexo-elevated p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-foreground">Por Transação Individual</span>
-                    <span className="font-heading text-[#ff5500]">R$ 5.000,00</span>
-                  </div>
-                  <p className="nexo-text-secondary text-[11px]">
-                    Teto máximo autorizado por operação unitária sem autorização em duas etapas.
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-                <p className="nexo-text-secondary text-[11px]">
-                  Solicitações de aumento de limites exigem prazo regulatório de 24 a 48 horas para análise pelo comitê de segurança bancária.
+            <section className="rounded-3xl nexo-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+              <div>
+                <h3 className="font-heading text-base">Encerrar a conta</h3>
+                <p className="nexo-text-secondary mt-1 max-w-2xl">
+                  O encerramento é feito pelo atendimento: a conta precisa estar com saldo zerado e o pedido é
+                  conferido antes da exclusão dos seus dados.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void handleRequestAccountClosure()}
-                  className="inline-flex items-center gap-2 rounded-full border border-red-500/30 px-4 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10 transition-colors self-start sm:self-auto"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Solicitar Encerramento de Conta</span>
-                </button>
               </div>
+              <button
+                type="button"
+                onClick={handleRequestAccountClosure}
+                className="inline-flex items-center gap-2 rounded-full border border-red-500/30 px-4 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10 transition-colors self-start sm:self-auto"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Solicitar encerramento</span>
+              </button>
             </section>
           </div>
         )}
@@ -4699,91 +4299,6 @@ NEWFILEVERSION:100
             )}
 
             {/* WIZARD 13: ASSISTENTE FINANCEIRO & AUDITORIA */}
-            {activeWizard === 'assistant' && (
-              <div className="space-y-5">
-                <div>
-                  <h3 className="font-heading text-xl mb-1">
-                    Assistente Nexo
-                  </h3>
-                  <p className="text-xs nexo-text-secondary">
-                    Análise automática de assinaturas, tetos de gastos e dúvidas
-                    rápidas.
-                  </p>
-                </div>
-
-                {summary && summary.insights.length > 0 && (
-                  <div className="space-y-2">
-                    {summary.insights.map((ins) => (
-                      <div
-                        key={ins.id}
-                        className="rounded-2xl nexo-elevated p-3.5 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between font-medium">
-                          <span className="flex items-center gap-1.5">
-                            <AlertTriangle className="h-3.5 w-3.5 text-[#ff5500]" />
-                            {ins.title}
-                          </span>
-                        </div>
-                        <p className="nexo-text-secondary leading-relaxed">
-                          {ins.description}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
-                  {state.assistantHistory.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={`rounded-2xl p-3 text-xs leading-relaxed ${
-                        msg.sender === 'USER'
-                          ? 'bg-[#ff5500] text-white ml-8'
-                          : 'nexo-elevated mr-4'
-                      }`}
-                    >
-                      {msg.text}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    'Qual meu saldo total?',
-                    'Tem cobrança duplicada?',
-                    'Quanto gastei com assinaturas?',
-                  ].map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => viewModel.askAssistant(q)}
-                      className="rounded-full nexo-elevated px-3 py-1 text-[11px] nexo-text-secondary hover:text-[#ff5500]"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleAskAssistant}
-                  className="flex items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Pergunte sobre suas finanças..."
-                    className="flex-1 rounded-full nexo-elevated px-4 py-2.5 text-xs focus:outline-none focus:border-[#ff5500]"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-full bg-[#ff5500] px-4 py-2.5 text-xs font-medium text-white"
-                  >
-                    Enviar
-                  </button>
-                </form>
-              </div>
-            )}
           </section>
         )}
       </main>

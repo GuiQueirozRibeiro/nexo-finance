@@ -1,94 +1,102 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ArrowLeft, Shield, Lock, FileText, CheckCircle2 } from 'lucide-react';
-import { NexoNavbar } from '@/presentation/view/components/nexo-navbar';
+import { LegalPage, MailLink } from '@/presentation/view/legal/legal-page';
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade',
-  description:
-    'Diretrizes de privacidade, proteção de dados e compliance LGPD do Nexo Finance.',
+  description: 'Como o Nexo Finance trata seus dados pessoais, conforme a LGPD.',
 };
 
 export default function PrivacidadePage() {
   return (
-    <div className="min-h-screen nexo-page flex flex-col">
-      <NexoNavbar />
-
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-16">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs nexo-text-secondary hover:text-[#ff5500] mb-8 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Voltar para a página inicial</span>
-        </Link>
-
-        <div className="space-y-4 mb-10">
-          <div className="inline-flex items-center gap-2 rounded-full nexo-elevated px-3 py-1 text-xs text-[#ff5500] font-medium">
-            <Shield className="h-3.5 w-3.5" />
-            <span>Compliance LGPD & BACEN</span>
-          </div>
-          <h1 className="font-heading text-3xl sm:text-4xl tracking-tight">
-            Política de Privacidade e Proteção de Dados
-          </h1>
-          <p className="text-sm nexo-text-secondary">
-            Última atualização: 10 de Novembro de 2026 • Em conformidade com a Lei nº 13.709/2018 (LGPD) e Resoluções BACEN nº 142/2021 e nº 1/2020.
-          </p>
-        </div>
-
-        <div className="nexo-card rounded-3xl p-6 sm:p-10 space-y-8 text-sm leading-relaxed nexo-text-secondary">
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <Lock className="h-4 w-4 text-[#ff5500]" />
-              1. Nosso Compromisso com a sua Privacidade
-            </h2>
-            <p>
-              O <strong>Nexo Finance</strong> (desenvolvido por Exímia Tech) respeita e protege a privacidade de seus usuários. Esta Política descreve como tratamos, coletamos, armazenamos e protegemos seus dados pessoais e dados bancários quando você utiliza nossos aplicativos móveis e plataforma web.
-            </p>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <FileText className="h-4 w-4 text-[#ff5500]" />
-              2. Dados Coletados e Finalidade
-            </h2>
+    <LegalPage
+      badge="Privacidade e LGPD"
+      title="Política de Privacidade"
+      updatedAt="7 de dezembro de 2026"
+      intro={
+        <>
+          O Nexo Finance é um software de gestão financeira da Exímia Tech, que é a controladora dos dados tratados no
+          Nexo. Os dados da conta de pagamento e das operações PIX também são tratados pelo{' '}
+          <strong className="text-foreground">Asaas</strong>, instituição de pagamento parceira que executa e liquida as
+          operações, conforme a política de privacidade dele.
+        </>
+      }
+      sections={[
+        {
+          title: 'Dados que tratamos e para quê',
+          body: (
             <ul className="space-y-2 list-disc list-inside">
               <li>
-                <strong className="text-foreground">Dados Cadastrais (KYC):</strong> Nome completo, CPF/CNPJ, e-mail, telefone e endereço, exigidos pelo Banco Central para abertura e manutenção de contas de pagamento.
+                <strong className="text-foreground">Conta:</strong> nome, e-mail e identificador de login, para autenticar
+                você e enviar comprovantes e alertas.
               </li>
               <li>
-                <strong className="text-foreground">Biometria e Prova de Vida:</strong> Leitura facial ou biométrica exclusivamente processada no hardware local do seu dispositivo (Apple Secure Enclave e Android KeyStore) para autorização transacional e prevenção a fraudes.
+                <strong className="text-foreground">Dados financeiros:</strong> contas, extratos, cartões, assinaturas e
+                centros de custo que você cadastra ou conecta, para exibir seus relatórios.
               </li>
               <li>
-                <strong className="text-foreground">Dados Financeiros e Open Finance:</strong> Saldos, extratos e lançamentos obtidos mediante seu consentimento expresso e revogável, conforme o padrão Open Finance Brasil do Banco Central.
+                <strong className="text-foreground">Operações:</strong> valor, data e situação de PIX e pagamentos, para
+                aplicar limites, evitar duplicidade e manter o histórico.
+              </li>
+              <li>
+                <strong className="text-foreground">Registros de segurança:</strong> ação, horário, endereço IP e
+                identificador da requisição. Esses registros não guardam chave PIX, CPF, senha nem token.
+              </li>
+              <li>
+                <strong className="text-foreground">Biometria:</strong> usada só no seu aparelho (Face ID, Touch ID ou
+                leitor do Android). O Nexo não recebe nem armazena sua biometria.
               </li>
             </ul>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-[#ff5500]" />
-              3. Segurança da Informação e Criptografia
-            </h2>
+          ),
+        },
+        {
+          title: 'Com quem os dados são compartilhados',
+          body: (
+            <ul className="space-y-2 list-disc list-inside">
+              <li><strong className="text-foreground">Asaas:</strong> execução da conta de pagamento, PIX e boletos.</li>
+              <li><strong className="text-foreground">Pluggy:</strong> Open Finance, só com o seu consentimento.</li>
+              <li><strong className="text-foreground">Google Firebase:</strong> login e banco de dados (região São Paulo).</li>
+              <li>
+                <strong className="text-foreground">Google Gemini:</strong> quando você usa o assistente, a pergunta e os
+                dados necessários para responder são enviados ao modelo.
+              </li>
+              <li><strong className="text-foreground">Resend:</strong> envio de comprovantes e alertas por e-mail.</li>
+              <li><strong className="text-foreground">Vercel:</strong> hospedagem do portal e do servidor.</li>
+            </ul>
+          ),
+        },
+        {
+          title: 'O que não fazemos',
+          body: <p>Não vendemos dados e não os usamos para publicidade. Chaves de serviço ficam só no servidor, nunca no aplicativo ou no navegador.</p>,
+        },
+        {
+          title: 'Segurança',
+          body: (
             <p>
-              Todas as comunicações entre seu aplicativo e nossos servidores utilizam protocolos criptográficos avançados (TLS 1.3 / HTTPS com Perfect Forward Secrecy). As chaves de serviço e tokens transacionais permanecem isolados em infraestrutura de nuvem segura, sem exposição a terceiros ou vazamentos.
+              Toda comunicação usa HTTPS. O servidor confere a identidade de cada pedido, aplica limites e registra as
+              operações. O acesso ao banco de dados é restrito ao próprio usuário ou ao servidor.
             </p>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#ff5500]" />
-              4. Direitos do Titular de Dados (Art. 18 da LGPD)
-            </h2>
+          ),
+        },
+        {
+          title: 'Por quanto tempo guardamos',
+          body: (
             <p>
-              Você tem direito a confirmar a existência de tratamento, acessar seus dados, corrigir dados incompletos ou inexatos, revogar consentimentos Open Finance a qualquer instante e solicitar a exclusão definitiva de sua conta através de nosso canal de Encarregado de Proteção de Dados (DPO):{' '}
-              <a href="mailto:privacidade@eximiatech.com.br" className="text-[#ff5500] hover:underline font-medium">
-                privacidade@eximiatech.com.br
-              </a>.
+              Enquanto a conta estiver ativa. Após o encerramento, apagamos os dados do Nexo, exceto o que a lei obrigar a
+              manter (por exemplo, registros de operações financeiras, mantidos também pelo parceiro de pagamento).
             </p>
-          </section>
-        </div>
-      </main>
-    </div>
+          ),
+        },
+        {
+          title: 'Seus direitos (art. 18 da LGPD)',
+          body: (
+            <p>
+              Você pode confirmar o tratamento, acessar, corrigir, exportar seus dados (Configurações, Portabilidade LGPD),
+              revogar consentimentos de Open Finance e pedir a exclusão. Contato do encarregado:{' '}
+              <MailLink to="privacidade@eximiatech.com.br" />.
+            </p>
+          ),
+        },
+      ]}
+    />
   );
 }

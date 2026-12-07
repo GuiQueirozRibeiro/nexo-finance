@@ -1,86 +1,123 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { ArrowLeft, Scale, Check, AlertCircle } from 'lucide-react';
-import { NexoNavbar } from '@/presentation/view/components/nexo-navbar';
+import { LegalPage, MailLink } from '@/presentation/view/legal/legal-page';
 
 export const metadata: Metadata = {
   title: 'Termos de Uso',
-  description:
-    'Termos e condições gerais de uso dos serviços e da conta digital Nexo Finance.',
+  description: 'Termos de uso do Nexo Finance, software de gestão financeira da Exímia Tech.',
 };
 
 export default function TermosPage() {
   return (
-    <div className="min-h-screen nexo-page flex flex-col">
-      <NexoNavbar />
-
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-8 py-10 sm:py-16">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs nexo-text-secondary hover:text-[#ff5500] mb-8 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Voltar para a página inicial</span>
-        </Link>
-
-        <div className="space-y-4 mb-10">
-          <div className="inline-flex items-center gap-2 rounded-full nexo-elevated px-3 py-1 text-xs text-[#ff5500] font-medium">
-            <Scale className="h-3.5 w-3.5" />
-            <span>Condições Gerais de Contratação</span>
-          </div>
-          <h1 className="font-heading text-3xl sm:text-4xl tracking-tight">
-            Termos de Uso e Adesão à Conta Nexo
-          </h1>
-          <p className="text-sm nexo-text-secondary">
-            Vigência: Novembro de 2026 • Regulado pelas normas do Sistema de Pagamentos Brasileiro (SPB) e Banco Central do Brasil.
-          </p>
-        </div>
-
-        <div className="nexo-card rounded-3xl p-6 sm:p-10 space-y-8 text-sm leading-relaxed nexo-text-secondary">
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <Check className="h-4 w-4 text-[#ff5500]" />
-              1. Objeto e Natureza da Conta
-            </h2>
+    <LegalPage
+      badge="Termos de Uso"
+      title="Termos de Uso do Nexo Finance"
+      updatedAt="7 de dezembro de 2026"
+      intro={
+        <>
+          <strong className="text-foreground">O Nexo não é banco nem instituição de pagamento.</strong> O Nexo Finance é um
+          software de gestão financeira desenvolvido pela Exímia Tech. A conta de pagamento, a guarda do saldo e a
+          liquidação de PIX e boletos são feitas pelo <strong className="text-foreground">Asaas</strong>, instituição de
+          pagamento parceira, sob as regras do Banco Central aplicáveis a ela. O Nexo não está autorizado pelo Banco
+          Central a funcionar como instituição de pagamento e não guarda dinheiro de clientes.
+        </>
+      }
+      sections={[
+        {
+          title: 'O que é o Nexo',
+          body: (
             <p>
-              O presente contrato disciplina as condições de abertura, utilização e encerramento da <strong>Conta de Pagamento Nexo</strong>, provida em parceria com instituições de pagamento homologadas pelo Banco Central do Brasil (BaaS Asaas). A conta permite movimentações via PIX instantâneo, liquidação de títulos, consolidação Open Finance e gestão financeira inteligente.
+              O Nexo reúne em um só lugar suas contas, extratos, cartões, assinaturas e centros de custo, e dá acesso às
+              operações da conta mantida no parceiro de pagamento. O portal web, o aplicativo e o console corporativo
+              usam o mesmo servidor e as mesmas regras de segurança.
             </p>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <Scale className="h-4 w-4 text-[#ff5500]" />
-              2. Cadastro, Validação de Identidade e Compliance
-            </h2>
+          ),
+        },
+        {
+          title: 'Parceiros que executam as operações',
+          body: (
+            <ul className="space-y-2 list-disc list-inside">
+              <li>
+                <strong className="text-foreground">Asaas:</strong> abertura e manutenção da conta de pagamento, saldo,
+                envio e recebimento de PIX, cobranças e pagamento de boletos. O comprovante oficial de cada operação é
+                emitido pelo Asaas. Você pode consultar a situação de qualquer instituição no site do Banco Central
+                (bcb.gov.br).
+              </li>
+              <li>
+                <strong className="text-foreground">Pluggy:</strong> conexão Open Finance com outros bancos, somente com o
+                seu consentimento, que pode ser revogado a qualquer momento.
+              </li>
+            </ul>
+          ),
+        },
+        {
+          title: 'Cadastro e acesso',
+          body: (
             <p>
-              Para abertura da conta, o titular declara a autenticidade dos dados fornecidos, comprometendo-se a submeter documentação oficial e prova de vida facial biométrica em conformidade com as diretrizes de Prevenção à Lavagem de Dinheiro e Financiamento do Terrorismo (PLD/FT).
+              O acesso é pessoal. Você é responsável por manter a senha e o aparelho protegidos. Somente contas
+              habilitadas pela equipe do Nexo podem movimentar dinheiro; as demais usam o Nexo apenas para organização
+              financeira. O parceiro de pagamento pode pedir dados e documentos de identificação exigidos pelas regras
+              de prevenção à lavagem de dinheiro.
             </p>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-[#ff5500]" />
-              3. Segurança, Biometria e Responsabilidades
-            </h2>
+          ),
+        },
+        {
+          title: 'Limites e segurança das operações',
+          body: (
+            <ul className="space-y-2 list-disc list-inside">
+              <li>
+                Toda saída de dinheiro passa por limites por operação e diários, com limites menores no período noturno,
+                verificados no servidor a cada pedido.
+              </li>
+              <li>
+                Você pode reduzir seus limites em Configurações. A redução vale na hora; aumentos passam a valer 24 horas
+                depois.
+              </li>
+              <li>
+                Cada pedido tem identificador único para evitar envio em duplicidade. Operações recusadas por limite geram
+                alerta de segurança por e-mail, que não pode ser desligado.
+              </li>
+              <li>No aplicativo, operações exigem confirmação com a biometria do aparelho.</li>
+            </ul>
+          ),
+        },
+        {
+          title: 'Assistente com inteligência artificial',
+          body: (
             <p>
-              O acesso ao aplicativo é estritamente pessoal e intransferível. O titular é o único responsável pela guarda de seu dispositivo e pela não permissão de acesso de terceiros à sua biometria (Face ID / Sensor Digital) ou credenciais de acesso. O Nexo disponibiliza proteções como Modo Rua e limites diurnos e noturnos regulamentados pela Resolução BCB nº 142/2021.
+              O assistente responde com base nos seus dados, usando o modelo Gemini, do Google. As respostas são
+              informativas, podem conter erros e não são recomendação de investimento. O assistente pode sugerir um PIX,
+              mas nenhum envio acontece sem a sua confirmação e sem passar pelos limites do servidor.
             </p>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-heading text-foreground flex items-center gap-2">
-              <Check className="h-4 w-4 text-[#ff5500]" />
-              4. Atendimento e Canal de Ouvidoria
-            </h2>
+          ),
+        },
+        {
+          title: 'Responsabilidades e limitações',
+          body: (
             <p>
-              Para esclarecimentos, dúvidas operacionais ou suporte transacional, o titular poderá entrar em contato através do e-mail oficial{' '}
-              <a href="mailto:suporte@eximiatech.com.br" className="text-[#ff5500] hover:underline font-medium">
-                suporte@eximiatech.com.br
-              </a>.
+              Saldos e extratos de outros bancos são exibidos como recebidos via Open Finance e podem ter atraso. Lançamentos
+              manuais (cartões externos, assinaturas, centros de custo) são de responsabilidade de quem os cadastra. Em caso
+              de divergência sobre uma operação, vale o registro do parceiro de pagamento.
             </p>
-          </section>
-        </div>
-      </main>
-    </div>
+          ),
+        },
+        {
+          title: 'Encerramento',
+          body: (
+            <p>
+              Você pode pedir o encerramento a qualquer momento em Configurações. O saldo precisa ser transferido antes. O
+              tratamento dos dados após o encerramento segue a Política de Privacidade.
+            </p>
+          ),
+        },
+        {
+          title: 'Atendimento',
+          body: (
+            <p>
+              Dúvidas, contestação de operações e pedidos: <MailLink to="suporte@eximiatech.com.br" />.
+            </p>
+          ),
+        },
+      ]}
+    />
   );
 }
