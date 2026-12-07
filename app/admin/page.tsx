@@ -252,6 +252,24 @@ export default function AdminConsolePage() {
                 }
               />
               <StatusRow
+                label="Firebase Admin"
+                ok={data.configuration.firebaseAdmin}
+                detail={
+                  data.configuration.firebaseAdmin
+                    ? 'Service account ativa: limite diário e idempotência valem entre instâncias; audit_logs no Firestore.'
+                    : 'FIREBASE_SERVICE_ACCOUNT_KEY ausente: proteção só em memória e auditoria apenas no log.'
+                }
+              />
+              <StatusRow
+                label="E-mail (Resend)"
+                ok={data.configuration.resendKey}
+                detail={
+                  data.configuration.resendKey
+                    ? 'Comprovantes e alertas de segurança ativos.'
+                    : 'RESEND_API_KEY ausente: nenhum e-mail é enviado.'
+                }
+              />
+              <StatusRow
                 label="Simulação de webhooks"
                 ok={!data.configuration.webhookSimulation}
                 detail={

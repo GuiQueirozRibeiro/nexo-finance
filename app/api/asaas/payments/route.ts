@@ -13,7 +13,7 @@
  * Todas exigem titular autenticado. As de pagamento passam por `authorizeAndSend`.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import {
   decodeAsaasPixQrCode,
@@ -28,6 +28,7 @@ import {
   authorizeAndSend,
   isAccountHolder,
 } from '@/server/payments/outflow';
+import { readIdempotencyKey, reportOutflow } from '@/server/payments/outflow-effects';
 import { isValidIdempotencyKey } from '@/server/pix/transfer-guard';
 
 const MAX_QR_PAYLOAD_CHARS = 1000;
@@ -98,7 +99,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json(decoded.value);
     }
 
-    const idempotencyKey = body.idempotencyKey;
+    const idempotencyKey = readIdempotencyKey(request, body);
     if (!isValidIdempotencyKey(idempotencyKey)) {
       return jsonError('Pedido sem identificador de pagamento válido.', 400);
     }
@@ -134,6 +135,17 @@ export async function POST(request: Request): Promise<NextResponse> {
           description: description || 'Pagamento PIX Nexo',
         }),
     });
+    after(() =>
+      reportOutflow({
+        request,
+        user,
+        kind: 'pix_qr',
+        result,
+        counterpartLabel: 'Pagamento de QR Code PIX',
+        transferId: result.ok ? result.value.id : null,
+        endToEndId: result.ok ? result.value.endToEndId : null,
+      }),
+    );
     if (!result.ok) {
       return jsonError(result.error, result.status);
     }
@@ -160,7 +172,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json(simulation.value);
     }
 
-    const idempotencyKey = body.idempotencyKey;
+    const idempotencyKey = readIdempotencyKey(request, body);
     if (!isValidIdempotencyKey(idempotencyKey)) {
       return jsonError('Pedido sem identificador de pagamento válido.', 400);
     }
@@ -201,6 +213,16 @@ export async function POST(request: Request): Promise<NextResponse> {
           externalReference: `nexo:${user.uid}:${idempotencyKey}`,
         }),
     });
+    after(() =>
+      reportOutflow({
+        request,
+        user,
+        kind: 'bill',
+        result,
+        counterpartLabel: result.ok && result.value.companyName ? result.value.companyName : 'Pagamento de boleto',
+        transferId: result.ok ? result.value.id : null,
+      }),
+    );
     if (!result.ok) {
       return jsonError(result.error, result.status);
     }

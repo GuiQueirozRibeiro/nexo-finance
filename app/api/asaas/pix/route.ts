@@ -7,10 +7,12 @@
  *    `NEXO_TRANSFER_ALLOWED_UIDS` consultam saldo, cobram ou transferem.
  * 3. Transferências passam por `authorizeAndSend`: fila, chave de idempotência e
  *    limites do servidor sobre o total de saídas do dia.
- * 4. Nada é simulado: sem chave ou com erro do gateway, a resposta é um erro.
+ * 4. Depois da resposta, `after()` grava `audit_logs` e envia o comprovante ou o
+ *    alerta de segurança por e-mail.
+ * 5. Nada é simulado: sem chave ou com erro do gateway, a resposta é um erro.
  */
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import QRCode from 'qrcode';
 import { hasNumberField, hasStringField, isPlainRecord } from '@/core';
 import {
@@ -21,7 +23,9 @@ import {
   sumOutflowOnDateCents,
 } from '@/server/asaas/asaas-client';
 import { authenticateRequest } from '@/server/auth/firebase-token-verifier';
+import { maskTail } from '@/server/email/email-templates';
 import { authorizeAndSend, isAccountHolder } from '@/server/payments/outflow';
+import { readIdempotencyKey, reportOutflow } from '@/server/payments/outflow-effects';
 import { isValidIdempotencyKey } from '@/server/pix/transfer-guard';
 import {
   getSaoPauloDateIso,
@@ -128,7 +132,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!pixKey || !pixKeyType) {
       return jsonError('Informe uma chave PIX válida e o tipo da chave.', 422);
     }
-    const idempotencyKey = rawBody.idempotencyKey;
+    const idempotencyKey = readIdempotencyKey(request, rawBody);
     if (!isValidIdempotencyKey(idempotencyKey)) {
       return jsonError('Pedido sem identificador de transferência válido.', 400);
     }
@@ -151,6 +155,17 @@ export async function POST(request: Request): Promise<NextResponse> {
           externalReference: `nexo:${user.uid}:${idempotencyKey}`,
         }),
     });
+    after(() =>
+      reportOutflow({
+        request,
+        user,
+        kind: 'pix_transfer',
+        result,
+        counterpartLabel: `Chave PIX ${maskTail(pixKey)}`,
+        transferId: result.ok ? result.value.transferId : null,
+        endToEndId: result.ok ? result.value.endToEndId : null,
+      }),
+    );
     if (!result.ok) {
       return jsonError(result.error, result.status);
     }

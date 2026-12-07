@@ -7,6 +7,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { isAdminConfigured } from '@/server/firebase/admin';
 import { globalWebhookEngine } from '@/domain';
 import {
   fetchAsaasBalance,
@@ -53,6 +54,8 @@ export interface AdminSystemStatusResponse {
     readonly pluggyCredentials: boolean;
     readonly pluggyWebhookSecret: boolean;
     readonly webhookSimulation: boolean;
+    readonly firebaseAdmin: boolean;
+    readonly resendKey: boolean;
   };
   readonly webhooks: {
     /** Eventos liquidados por esta instância do servidor desde que ela subiu. */
@@ -124,6 +127,8 @@ export async function GET(request: Request): Promise<NextResponse> {
         has(process.env.PLUGGY_CLIENT_ID) && has(process.env.PLUGGY_CLIENT_SECRET),
       pluggyWebhookSecret: has(process.env.PLUGGY_WEBHOOK_SECRET),
       webhookSimulation: process.env.NEXO_ALLOW_WEBHOOK_SIMULATION?.trim() === 'true',
+      firebaseAdmin: isAdminConfigured(),
+      resendKey: has(process.env.RESEND_API_KEY),
     },
     webhooks: { processedByThisInstance: globalWebhookEngine.getProcessedCount() },
   };
