@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexo-finance-shell-v1';
+const CACHE_NAME = 'nexo-finance-shell-v2';
 const STATIC_ASSETS = [
   '/',
   '/app',
@@ -6,6 +6,8 @@ const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/EXIMIA-FAVICON1.png',
   '/EXIMIA-FAVICON2.png',
+  '/nexo-icon-192.png',
+  '/favicon.ico',
   '/EXIMIA-LOGO5-C.png',
 ];
 

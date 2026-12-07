@@ -11,17 +11,12 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
-      {
-        url: '/EXIMIA-FAVICON1.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/EXIMIA-FAVICON2.png',
-        media: '(prefers-color-scheme: dark)',
-      },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/nexo-favicon-32.png', type: 'image/png', sizes: '32x32' },
+      { url: '/nexo-icon-192.png', type: 'image/png', sizes: '192x192' },
     ],
-    shortcut: '/EXIMIA-FAVICON2.png',
-    apple: '/EXIMIA-FAVICON2.png',
+    shortcut: '/favicon.ico',
+    apple: '/apple-touch-icon.png',
   },
 };
 
