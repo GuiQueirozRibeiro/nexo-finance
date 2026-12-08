@@ -22,7 +22,10 @@ export type AuditAction =
   | 'pix.charge.created'
   | 'admin.status.viewed'
   | 'preferences.updated'
-  | 'device.registered';
+  | 'device.registered'
+  | 'account.deletion_code.sent'
+  | 'account.deletion.refused'
+  | 'account.deleted';
 
 export type AuditOutcome = 'success' | 'refused' | 'error';
 

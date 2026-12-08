@@ -55,8 +55,8 @@ import {
   createFinanceViewModel,
 } from '@/presentation/viewmodel/finance.viewmodel';
 import type { AssistantPixAction } from '@/data/datasources/assistant-chat.datasource';
-import { NEXO_CONTACT_EMAIL } from '@/core/constants/contact';
 import { CurrencyInput } from '../components/currency-input';
+import { AccountDeletionPanel } from './account-deletion-panel';
 import { AssistantPanel } from './assistant-panel';
 import { PreferencesPanel } from './preferences-panel';
 import { ReportsPanel } from './reports-panel';
@@ -241,7 +241,6 @@ export function DashboardPage({
   const [pluggyStatusMsg, setPluggyStatusMsg] = useState<string | null>(null);
 
   // Aviso do pedido de encerramento (ex.: saldo ainda na conta)
-  const [closureMsg, setClosureMsg] = useState<string | null>(null);
 
   // Estado Assistente & Busca
   const [searchText, setSearchText] = useState('');
@@ -783,21 +782,6 @@ NEWFILEVERSION:100
    * Pedido de encerramento: confere o saldo e abre um e-mail ao atendimento.
    * Nada é apagado pelo navegador; o pedido é tratado por uma pessoa.
    */
-  const handleRequestAccountClosure = () => {
-    const balance = state.accounts.reduce((sum, a) => sum + a.balance, 0);
-    if (balance > 0) {
-      setClosureMsg(
-        `Antes de encerrar, transfira o saldo restante (${formatCurrency(balance)}) para outra conta via PIX.`,
-      );
-      return;
-    }
-    const subject = encodeURIComponent('Pedido de encerramento de conta Nexo');
-    const body = encodeURIComponent(
-      `Olá,\n\nQuero encerrar minha conta Nexo.\nE-mail da conta: ${authUser?.email ?? ''}\nIdentificador: ${authUser?.uid ?? ''}\n`,
-    );
-    window.location.href = `mailto:${NEXO_CONTACT_EMAIL}?subject=${subject}&body=${body}`;
-  };
-
   /** Leva a pergunta dos relatórios para a conversa com o assistente. */
   const askAssistantFromReports = (question: string) => {
     setActiveTab('assistant');
@@ -2279,39 +2263,7 @@ NEWFILEVERSION:100
           <div className="space-y-6">
             <PreferencesPanel authUser={authUser} />
 
-            <section className="rounded-3xl nexo-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-              <div>
-                <h3 className="font-heading text-base">Encerrar a conta</h3>
-                <p className="nexo-text-secondary mt-1 max-w-2xl">
-                  O encerramento é feito pelo atendimento: a conta precisa estar com saldo zerado e o pedido é
-                  conferido antes da exclusão dos seus dados. Antes de pedir, você pode baixar uma cópia dos
-                  seus dados (LGPD).
-                </p>
-                {closureMsg && (
-                  <p className="mt-2 text-xs font-medium text-[#ff5500]" role="alert">
-                    {closureMsg}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2 self-start sm:self-auto">
-              <button
-                type="button"
-                onClick={handleExportFullBackupJson}
-                className="inline-flex items-center gap-2 rounded-full nexo-elevated px-4 py-2 text-xs font-medium hover:text-[#ff5500] transition-colors"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Baixar meus dados</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleRequestAccountClosure}
-                className="inline-flex items-center gap-2 rounded-full border border-red-500/30 px-4 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10 transition-colors self-start sm:self-auto"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Solicitar encerramento</span>
-              </button>
-              </div>
-            </section>
+            <AccountDeletionPanel authUser={authUser} onExportData={handleExportFullBackupJson} />
           </div>
         )}
 

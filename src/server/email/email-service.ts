@@ -16,7 +16,11 @@ import { NEXO_CONTACT_EMAIL, NEXO_NO_REPLY_SENDER } from '@/core/constants/conta
 
 export const DEFAULT_FROM = NEXO_NO_REPLY_SENDER;
 
-export type EmailKind = 'pix_receipt_sent' | 'pix_receipt_received' | 'security_alert';
+export type EmailKind =
+  | 'pix_receipt_sent'
+  | 'pix_receipt_received'
+  | 'security_alert'
+  | 'account_deletion_code';
 export type EmailStatus = 'sent' | 'skipped' | 'failed';
 
 export interface EmailLogEntry {

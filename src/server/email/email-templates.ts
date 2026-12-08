@@ -112,3 +112,19 @@ export function renderSecurityAlert(data: SecurityAlertData): RenderedEmail {
     'A operação foi bloqueada pelos limites de segurança. Se não foi você, troque sua senha e fale com o atendimento.';
   return { subject: title, html: layout(title, rows, note), text: toText(title, rows, note) };
 }
+
+export interface AccountDeletionCodeData {
+  readonly code: string;
+  readonly expiresInMinutes: number;
+}
+
+export function renderAccountDeletionCode(data: AccountDeletionCodeData): RenderedEmail {
+  const title = 'Código para excluir sua conta';
+  const rows: (readonly [string, string])[] = [
+    ['Código', data.code],
+    ['Válido por', `${data.expiresInMinutes} minutos`],
+  ];
+  const note =
+    'Use este código só se você pediu a exclusão da conta no Nexo Finance. A exclusão apaga seus dados e não pode ser desfeita. Se não foi você, troque sua senha e fale com o atendimento.';
+  return { subject: title, html: layout(title, rows, note), text: toText(title, rows, note) };
+}

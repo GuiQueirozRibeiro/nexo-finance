@@ -185,6 +185,9 @@ export function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [accountDeleted] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('conta') === 'excluida',
+  );
 
   useEffect(() => {
     const unsub = FirebaseClientManager.subscribe((user) => {
@@ -523,6 +526,12 @@ export function LoginPage() {
                 Abrir conta (PF / PJ)
               </button>
             </div>
+
+            {accountDeleted && !errorMsg && (
+              <div className="mb-5 rounded-2xl nexo-elevated p-3.5 text-xs font-medium" role="status">
+                Sua conta foi excluída. Obrigado por ter usado o Nexo.
+              </div>
+            )}
 
             {errorMsg && (
               <div className="mb-5 rounded-2xl border border-[#ff5500]/40 bg-[#ff5500]/10 p-3.5 text-xs text-[#ff5500] font-medium">

@@ -9,9 +9,11 @@ import { type FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import {
   type Auth,
   type User,
+  EmailAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
@@ -225,6 +227,33 @@ export class FirebaseClientManager {
         error instanceof Error
           ? FirebaseClientManager._translateAuthError(error.message)
           : 'Não foi possível autenticar com e-mail e senha.';
+      return left(new NetworkFailure(message));
+    }
+  }
+
+  /**
+   * Confirma a senha da conta atual (passo antes da exclusão de conta). Não
+   * troca o usuário da sessão.
+   */
+  public static async reauthenticateWithPassword(
+    password: string,
+  ): Promise<Either<Failure, true>> {
+    try {
+      const { auth } = FirebaseClientManager._ensureInitialized();
+      const user = auth.currentUser;
+      if (!user || !user.email) {
+        return left(new NetworkFailure('Entre de novo para continuar.'));
+      }
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      return right(true);
+    } catch (error: unknown) {
+      const raw = error instanceof Error ? error.message : '';
+      const message =
+        raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')
+          ? 'Senha incorreta.'
+          : raw.includes('auth/too-many-requests')
+            ? 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'
+            : 'Não foi possível confirmar a senha agora.';
       return left(new NetworkFailure(message));
     }
   }

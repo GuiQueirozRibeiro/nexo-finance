@@ -668,3 +668,41 @@ export async function sumOutflowOnDateCents(
   if (transfers === null || qrPayments === null || bills === null) return null;
   return transfers + qrPayments + bills;
 }
+
+/** Situações em que a saída ainda não terminou (pode ser paga ou cancelada). */
+const PENDING_TRANSFER_STATUSES: readonly string[] = ['PENDING', 'BANK_PROCESSING'];
+const PENDING_PIX_STATUSES: readonly string[] = ['AWAITING_REQUEST', 'REQUESTED', 'SCHEDULED'];
+const PENDING_BILL_STATUSES: readonly string[] = [
+  'PENDING',
+  'SCHEDULED',
+  'BANK_PROCESSING',
+  'AWAITING_CHECKOUT_RISK_ANALYSIS_REQUEST',
+];
+
+/** Janela de busca de transferências e PIX em aberto (os pendentes são recentes). */
+const PENDING_LOOKBACK_DAYS = 90;
+
+/**
+ * Conta as saídas ainda em aberto: transferências, pagamentos de QR PIX e
+ * boletos agendados ou em processamento. `null` quando qualquer leitura falha.
+ */
+export async function countPendingOutflows(
+  config: AsaasConfig | null,
+  now: Date = new Date(),
+): Promise<number | null> {
+  if (!config) return null;
+  const since = new Date(now.getTime() - PENDING_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const [transfers, pix, bills] = await Promise.all([
+    listAllAsaas(config, '/transfers', { 'dateCreated[ge]': since }),
+    listAllAsaas(config, '/pix/transactions', { type: 'DEBIT', 'dateCreated[ge]': since }),
+    listAllAsaas(config, '/bill', {}),
+  ]);
+  if (!transfers || !pix || !bills) return null;
+  const countIn = (items: readonly Record<string, unknown>[], statuses: readonly string[]) =>
+    items.filter((item) => hasStringField(item, 'status') && statuses.includes(item.status)).length;
+  return (
+    countIn(transfers, PENDING_TRANSFER_STATUSES) +
+    countIn(pix, PENDING_PIX_STATUSES) +
+    countIn(bills, PENDING_BILL_STATUSES)
+  );
+}

@@ -11,6 +11,7 @@
  */
 
 import { type App, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { type Auth, getAuth } from 'firebase-admin/auth';
 import { type Firestore, getFirestore } from 'firebase-admin/firestore';
 
 const ADMIN_APP_NAME = 'nexo-admin';
@@ -86,6 +87,12 @@ function getAdminApp(): App | null {
 export function getAdminFirestore(): Firestore | null {
   const app = getAdminApp();
   return app ? getFirestore(app) : null;
+}
+
+/** Firebase Auth com privilégio de servidor, ou `null` sem service account. */
+export function getAdminAuth(): Auth | null {
+  const app = getAdminApp();
+  return app ? getAuth(app) : null;
 }
 
 export function isAdminConfigured(): boolean {
