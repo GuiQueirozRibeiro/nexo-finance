@@ -39,7 +39,16 @@ export type HolderFinances =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'balance' | 'pending' | 'unavailable' };
 
-export type DeletionUser = Pick<AuthenticatedUser, 'uid' | 'email' | 'isAnonymous'>;
+export type DeletionUser = Pick<AuthenticatedUser, 'uid' | 'email' | 'isAnonymous' | 'issuedAtSec'>;
+
+/** Idade máxima do token na exclusão. O app e o portal renovam o token antes do pedido. */
+export const FRESH_TOKEN_MAX_AGE_SEC = 5 * 60;
+
+export function isFreshToken(user: DeletionUser, now: Date = new Date()): boolean {
+  if (typeof user.issuedAtSec !== 'number') return false;
+  const ageSec = now.getTime() / 1000 - user.issuedAtSec;
+  return ageSec <= FRESH_TOKEN_MAX_AGE_SEC && ageSec >= -60;
+}
 
 export interface SupportContact {
   readonly email: string;
@@ -47,10 +56,11 @@ export interface SupportContact {
 
 export type DeletionFailure = {
   readonly ok: false;
-  readonly status: 403 | 409 | 422 | 429 | 503;
+  readonly status: 401 | 403 | 409 | 422 | 429 | 503;
   readonly error: string;
   readonly reason:
     | 'confirmation'
+    | 'stale_token'
     | 'code_required'
     | 'code_invalid'
     | 'code_expired'
@@ -244,6 +254,17 @@ export async function deleteAccount(
       error: `Digite ${DELETION_CONFIRMATION} para confirmar a exclusão.`,
       reason: 'confirmation',
     };
+  }
+
+  // Token recente: exige o token de renovação, que só existe no aparelho ou
+  // no navegador da pessoa. Um ID token copiado de outro lugar não basta.
+  if (!isFreshToken(user, deps.now)) {
+    return refuse({
+      ok: false,
+      status: 401,
+      error: 'Sua sessão precisa ser renovada. Tente de novo.',
+      reason: 'stale_token',
+    });
   }
 
   const holder = deps.isHolder(user);

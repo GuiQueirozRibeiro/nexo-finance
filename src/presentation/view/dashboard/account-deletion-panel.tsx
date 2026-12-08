@@ -14,7 +14,8 @@ interface ApiError {
 async function callAccountApi(path: string, method: 'POST' | 'DELETE', body?: unknown) {
   const res = await fetch(path, {
     method,
-    headers: await FirebaseClientManager.buildApiHeaders(),
+    // A exclusão exige token recente: renova antes de enviar.
+    headers: await FirebaseClientManager.buildApiHeaders({ forceRefresh: method === 'DELETE' }),
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
   });

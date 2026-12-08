@@ -1,7 +1,7 @@
 /**
  * Código de confirmação da exclusão de conta, enviado por e-mail.
  *
- * - 6 dígitos, válido por 10 minutos, no máximo 5 tentativas. Errar 5 vezes
+ * - 6 dígitos, válido por 10 minutos, uso único, no máximo 5 tentativas. Errar 5 vezes
  *   invalida o código; é preciso pedir outro.
  * - Um pedido novo só depois de 60 segundos.
  * - Guardado como hash (`account_deletion_codes/{uid}`), nunca o código puro.
@@ -62,7 +62,7 @@ export async function issueDeletionCode(
   return code;
 }
 
-/** Confere o código. Cada erro conta uma tentativa; o acerto não apaga o código. */
+/** Confere o código. Cada erro conta uma tentativa; o acerto consome o código (uso único). */
 export async function verifyDeletionCode(
   uid: string,
   code: string,
@@ -76,7 +76,10 @@ export async function verifyDeletionCode(
 
   const expected = Buffer.from(current.codeHash, 'hex');
   const received = Buffer.from(hashDeletionCode(uid, code), 'hex');
-  if (expected.length === received.length && timingSafeEqual(expected, received)) return 'valid';
+  if (expected.length === received.length && timingSafeEqual(expected, received)) {
+    await store.remove(uid);
+    return 'valid';
+  }
 
   await store.put(uid, { ...current, attempts: current.attempts + 1 });
   return current.attempts + 1 >= DELETION_CODE_MAX_ATTEMPTS ? 'locked' : 'invalid';

@@ -22,8 +22,9 @@ import type { AuditEventInput } from '@/server/audit/audit-log';
 import { sanitizeAuditMetadata } from '@/server/audit/audit-log';
 
 const T0 = new Date('2026-12-08T12:00:00Z');
-const USER: DeletionUser = { uid: 'user-1', email: 'cliente@exemplo.com', isAnonymous: false };
-const HOLDER: DeletionUser = { uid: 'holder-1', email: 'titular@exemplo.com', isAnonymous: false };
+const FRESH = T0.getTime() / 1000 - 30;
+const USER: DeletionUser = { uid: 'user-1', email: 'cliente@exemplo.com', isAnonymous: false, issuedAtSec: FRESH };
+const HOLDER: DeletionUser = { uid: 'holder-1', email: 'titular@exemplo.com', isAnonymous: false, issuedAtSec: FRESH };
 
 function setup(options: { finances?: HolderFinances; purgeFails?: boolean } = {}) {
   const codes = new MemoryDeletionCodeStore();
@@ -75,10 +76,12 @@ describe('código de exclusão', () => {
     expect(JSON.stringify(stored)).not.toContain('123456');
 
     expect(await issueDeletionCode('u', store, new Date(T0.getTime() + 30_000))).toBeNull();
-    expect(await verifyDeletionCode('u', '123456', store, T0)).toBe('valid');
     expect(await verifyDeletionCode('u', '123456', store, new Date(T0.getTime() + DELETION_CODE_TTL_MS + 1))).toBe(
       'expired',
     );
+    expect(await verifyDeletionCode('u', '123456', store, T0)).toBe('valid');
+    // Uso único: o acerto consome o código.
+    expect(await verifyDeletionCode('u', '123456', store, T0)).toBe('missing');
     expect(
       await issueDeletionCode('u', store, new Date(T0.getTime() + DELETION_CODE_COOLDOWN_MS), () => '654321'),
     ).toBe('654321');
@@ -131,6 +134,21 @@ describe('exclusão de conta', () => {
       ok: false,
       status: 422,
       reason: 'confirmation',
+    });
+    expect(env.purged).toHaveLength(0);
+  });
+
+  it('recusa token antigo ou sem data de emissão (precisa renovar)', async () => {
+    const env = setup();
+    const stale = { ...USER, issuedAtSec: T0.getTime() / 1000 - 6 * 60 };
+    expect(await deleteAccount(stale, { confirmation: 'EXCLUIR', code: null }, env.deleteDeps)).toMatchObject({
+      ok: false,
+      status: 401,
+      reason: 'stale_token',
+    });
+    const { issuedAtSec: _ignored, ...noIat } = USER;
+    expect(await deleteAccount(noIat, { confirmation: 'EXCLUIR', code: null }, env.deleteDeps)).toMatchObject({
+      reason: 'stale_token',
     });
     expect(env.purged).toHaveLength(0);
   });

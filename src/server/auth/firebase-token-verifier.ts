@@ -27,6 +27,8 @@ export interface AuthenticatedUser {
   readonly emailVerified: boolean;
   readonly isAnonymous: boolean;
   readonly signInProvider: string;
+  /** Quando o token foi emitido (`iat`, segundos). Usado em ações que pedem token recente. */
+  readonly issuedAtSec?: number;
   /** Token original, usado para ler o Firestore em nome do próprio usuário. */
   readonly idToken: string;
 }
@@ -102,6 +104,7 @@ export async function verifyFirebaseIdToken(
         emailVerified: payload.email_verified === true,
         isAnonymous: signInProvider === 'anonymous',
         signInProvider,
+        ...(typeof payload.iat === 'number' ? { issuedAtSec: payload.iat } : {}),
         idToken,
       },
     };
